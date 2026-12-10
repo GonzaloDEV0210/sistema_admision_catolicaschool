@@ -1,0 +1,182 @@
+-- Base de datos para el Sistema de Admisión - Católica School
+CREATE DATABASE IF NOT EXISTS `sistema_admision_catolicaschool`
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE `sistema_admision_catolicaschool`;
+
+-- Tabla de usuarios internos (Super Admin, Jefa de Admisión, Asesoras)
+CREATE TABLE IF NOT EXISTS `usuarios` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `nombre_completo` VARCHAR(150) NOT NULL,
+  `email` VARCHAR(150) NOT NULL,
+  `password_hash` VARCHAR(255) NOT NULL,
+  `password_encrypted` TEXT NULL,
+  `rol` ENUM('super_admin', 'jefa', 'asesora', 'centria', 'cobranzas') NOT NULL,
+  `codigo_referido` VARCHAR(40) NULL UNIQUE COMMENT 'Código usado en el link compartido al PPFF (?ref=...)',
+  `activo` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_usuarios_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tabla de postulaciones enviadas por PPFF desde el link público
+CREATE TABLE IF NOT EXISTS `postulaciones` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `codigo_seguimiento` VARCHAR(30) NOT NULL,
+  `asesora_id` INT UNSIGNED NULL COMMENT 'Asesora asociada si ingresó con link de referido',
+  `codigo_referido_usado` VARCHAR(40) NULL,
+
+  -- Datos del Postulante (Estudiante)
+  `postulante_nombres` VARCHAR(120) NOT NULL,
+  `postulante_apellidos` VARCHAR(120) NOT NULL,
+  `postulante_tipo_doc` ENUM('DNI', 'CE', 'PASAPORTE') NOT NULL DEFAULT 'DNI',
+  `postulante_num_doc` VARCHAR(25) NOT NULL,
+  `postulante_fecha_nac` DATE NOT NULL,
+  `postulante_genero` ENUM('M', 'F') NOT NULL,
+  `nivel_postulacion` ENUM('Inicial', 'Primaria', 'Secundaria') NOT NULL,
+  `grado_postulacion` VARCHAR(50) NOT NULL,
+  `anio_lectivo` YEAR NOT NULL DEFAULT 2027,
+  `proviene_otro_colegio` ENUM('Si', 'No') NOT NULL DEFAULT 'Si',
+  `colegio_procedencia` VARCHAR(150) NULL,
+
+  -- Datos del Padre, Madre o Apoderado (PPFF)
+  `ppff_parentesco` ENUM('Padre', 'Madre', 'Apoderado') NOT NULL,
+  `ppff_nombres` VARCHAR(120) NOT NULL,
+  `ppff_apellidos` VARCHAR(120) NOT NULL,
+  `ppff_tipo_doc` ENUM('DNI', 'CE', 'PASAPORTE') NOT NULL DEFAULT 'DNI',
+  `ppff_num_doc` VARCHAR(25) NOT NULL,
+  `ppff_celular` VARCHAR(25) NOT NULL,
+  `ppff_email` VARCHAR(150) NOT NULL,
+  `ppff_distrito` VARCHAR(100) NULL,
+
+  -- Información adicional de prueba
+  `medio_contacto` VARCHAR(80) NULL,
+  `tiene_hermanos` ENUM('Si', 'No') NOT NULL DEFAULT 'No',
+  `situacion_laboral` ENUM('Planilla', 'RXH', 'Ambos', 'Otro') NOT NULL DEFAULT 'Planilla',
+  `observaciones` TEXT NULL,
+
+  -- Campos obligatorios de conformidad y pago
+  `acepto_brochure` TINYINT(1) NOT NULL DEFAULT 0,
+  `brochure_aceptado_at` DATETIME NULL,
+  `comprobante_path` VARCHAR(255) NOT NULL,
+  `comprobante_nombre_original` VARCHAR(255) NOT NULL,
+  `comprobante_mime` VARCHAR(80) NOT NULL,
+  `numero_operacion` VARCHAR(60) NULL,
+
+  -- Gestión interna posterior (Asesoras / Jefa)
+  `estado` ENUM('pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'aprobado', 'rechazado') NOT NULL DEFAULT 'pendiente_revision',
+  `notas_internas` TEXT NULL,
+
+  -- Agenda de Visita Guiada y Evaluación según grado
+  `visita_guiada_fecha` DATE NULL,
+  `visita_guiada_hora` TIME NULL,
+  `visita_guiada_estado` ENUM('pendiente', 'programada', 'realizada', 'reprogramada', 'no_asistio') NOT NULL DEFAULT 'pendiente',
+  `visita_guiada_notas` TEXT NULL,
+
+  `entrevista_centria_fecha` DATE NULL,
+  `entrevista_centria_hora` TIME NULL,
+  `entrevista_centria_estado` ENUM('pendiente', 'programada', 'realizada', 'reprogramada', 'no_asistio') NOT NULL DEFAULT 'pendiente',
+  `entrevista_centria_notas` TEXT NULL,
+
+  `experiencia_examen_fecha` DATE NULL,
+  `experiencia_examen_hora` TIME NULL,
+  `experiencia_examen_estado` ENUM('pendiente', 'programada', 'realizada', 'reprogramada', 'no_asistio') NOT NULL DEFAULT 'pendiente',
+  `experiencia_examen_notas` TEXT NULL,
+
+  `ip_origen` VARCHAR(45) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_codigo_seguimiento` (`codigo_seguimiento`),
+  KEY `idx_postulaciones_estado` (`estado`),
+  KEY `idx_postulaciones_asesora` (`asesora_id`),
+  CONSTRAINT `fk_postulaciones_asesora` FOREIGN KEY (`asesora_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Tabla de documentos adjuntos del expediente de postulación
+CREATE TABLE IF NOT EXISTS `postulacion_documentos` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `postulacion_id` INT UNSIGNED NOT NULL,
+  `tipo_documento` VARCHAR(50) NOT NULL,
+  `archivo_path` VARCHAR(255) NOT NULL,
+  `nombre_original` VARCHAR(255) NOT NULL,
+  `mime_type` VARCHAR(80) NOT NULL,
+  `tamano_bytes` INT UNSIGNED NOT NULL DEFAULT 0,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_doc_postulacion` (`postulacion_id`),
+  KEY `idx_doc_tipo` (`tipo_documento`),
+  CONSTRAINT `fk_doc_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Registro de recordatorios enviados a asesoras
+CREATE TABLE IF NOT EXISTS `recordatorios_log` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `postulacion_id` INT UNSIGNED NOT NULL,
+  `asesora_id` INT UNSIGNED NULL,
+  `tipo_cita` ENUM('visita_guiada', 'entrevista_centria', 'experiencia_examen') NOT NULL,
+  `fecha_cita` DATE NOT NULL,
+  `email_destino` VARCHAR(150) NOT NULL,
+  `estado_envio` ENUM('enviado', 'pendiente_smtp', 'error') NOT NULL DEFAULT 'enviado',
+  `detalle` VARCHAR(255) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_recordatorio_unico` (`postulacion_id`, `tipo_cita`, `fecha_cita`),
+  CONSTRAINT `fk_rec_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Evaluaciones psicológicas de Centria y su PDF generado
+CREATE TABLE IF NOT EXISTS `centria_evaluaciones` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `postulacion_id` INT UNSIGNED NOT NULL,
+  `evaluador_id` INT UNSIGNED NULL,
+  `pregunta_dinamica_familiar` TEXT NOT NULL,
+  `pregunta_socioemocional` TEXT NOT NULL,
+  `pregunta_habitos_autonomia` TEXT NOT NULL,
+  `pregunta_expectativas` TEXT NOT NULL,
+  `pregunta_observaciones` TEXT NULL,
+  `recomendacion_tipo` ENUM('Recomendado', 'Recomendado con observaciones', 'No recomendado') NOT NULL,
+  `recomendacion_detalle` TEXT NOT NULL,
+  `pdf_drive_url` VARCHAR(500) NULL,
+  `pdf_nombre` VARCHAR(255) NULL,
+  `generado_at` DATETIME NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_centria_postulacion` (`postulacion_id`),
+  CONSTRAINT `fk_centria_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Evaluaciones financieras de Cobranzas y su PDF generado
+CREATE TABLE IF NOT EXISTS `cobranzas_evaluaciones` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `postulacion_id` INT UNSIGNED NOT NULL,
+  `evaluador_id` INT UNSIGNED NULL,
+  `verificacion_comprobante` ENUM('Conforme', 'Observado') NOT NULL DEFAULT 'Conforme',
+  `evaluacion_historial_crediticio` TEXT NOT NULL,
+  `evaluacion_sustento_ingresos` TEXT NOT NULL,
+  `evaluacion_no_adeudo` TEXT NULL,
+  `observaciones_financieras` TEXT NULL,
+  `recomendacion_tipo` ENUM('Aprobado financieramente', 'Aprobado con observaciones', 'No recomendado') NOT NULL,
+  `recomendacion_detalle` TEXT NOT NULL,
+  `pdf_drive_url` VARCHAR(500) NULL,
+  `pdf_nombre` VARCHAR(255) NULL,
+  `generado_at` DATETIME NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cobranzas_postulacion` (`postulacion_id`),
+  CONSTRAINT `fk_cobranzas_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Usuarios iniciales de prueba (clave por defecto: Catolica2026! - cambiar en producción)
+INSERT IGNORE INTO `usuarios` (`nombre_completo`, `email`, `password_hash`, `rol`, `codigo_referido`) VALUES
+('Super Administrador', 'admin@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'super_admin', NULL),
+('Jefa de Admisión', 'jefa.admision@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'jefa', NULL),
+('Asesora María López', 'correoprueba3@colegiolacatolica.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'MLOPEZ'),
+('Asesora Valeria Torres', 'valeria.torres@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'VTORRES'),
+('Especialista Centria', 'centria@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'centria', NULL),
+('Área de Cobranzas', 'cobranzas@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'cobranzas', NULL);

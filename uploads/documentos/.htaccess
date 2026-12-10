@@ -1,0 +1,5 @@
+# Evitar ejecución de scripts en la carpeta de documentos
+<FilesMatch "\.(php|phtml|php3|php4|php5|php7|phps|phar|cgi|pl|py|jsp|asp|sh)$">
+    Require all denied
+</FilesMatch>
+Options -Indexes -ExecCGI
