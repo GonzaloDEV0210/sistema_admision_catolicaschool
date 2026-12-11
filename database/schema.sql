@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS `usuarios` (
   `email` VARCHAR(150) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `password_encrypted` TEXT NULL,
-  `rol` ENUM('super_admin', 'jefa', 'asesora', 'centria', 'cobranzas') NOT NULL,
+  `rol` ENUM('super_admin', 'jefa', 'asesora', 'centria', 'psicologo_centria', 'cobranzas') NOT NULL,
   `codigo_referido` VARCHAR(40) NULL UNIQUE COMMENT 'Código usado en el link compartido al PPFF (?ref=...)',
   `activo` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -72,16 +72,20 @@ CREATE TABLE IF NOT EXISTS `postulaciones` (
   -- Agenda de Visita Guiada y Evaluación según grado
   `visita_guiada_fecha` DATE NULL,
   `visita_guiada_hora` TIME NULL,
+  `visita_guiada_hora_fin` TIME NULL,
   `visita_guiada_estado` ENUM('pendiente', 'programada', 'realizada', 'reprogramada', 'no_asistio') NOT NULL DEFAULT 'pendiente',
   `visita_guiada_notas` TEXT NULL,
 
   `entrevista_centria_fecha` DATE NULL,
   `entrevista_centria_hora` TIME NULL,
+  `entrevista_centria_hora_fin` TIME NULL,
   `entrevista_centria_estado` ENUM('pendiente', 'programada', 'realizada', 'reprogramada', 'no_asistio') NOT NULL DEFAULT 'pendiente',
   `entrevista_centria_notas` TEXT NULL,
+  `centria_psicologo_id` INT UNSIGNED NULL COMMENT 'Psicólogo asignado por Nicole Ismodes (puede ser ella misma)',
 
   `experiencia_examen_fecha` DATE NULL,
   `experiencia_examen_hora` TIME NULL,
+  `experiencia_examen_hora_fin` TIME NULL,
   `experiencia_examen_estado` ENUM('pendiente', 'programada', 'realizada', 'reprogramada', 'no_asistio') NOT NULL DEFAULT 'pendiente',
   `experiencia_examen_notas` TEXT NULL,
 
@@ -93,7 +97,8 @@ CREATE TABLE IF NOT EXISTS `postulaciones` (
   UNIQUE KEY `uk_codigo_seguimiento` (`codigo_seguimiento`),
   KEY `idx_postulaciones_estado` (`estado`),
   KEY `idx_postulaciones_asesora` (`asesora_id`),
-  CONSTRAINT `fk_postulaciones_asesora` FOREIGN KEY (`asesora_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+  CONSTRAINT `fk_postulaciones_asesora` FOREIGN KEY (`asesora_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_postulaciones_psicologo` FOREIGN KEY (`centria_psicologo_id`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Tabla de documentos adjuntos del expediente de postulación
@@ -172,11 +177,30 @@ CREATE TABLE IF NOT EXISTS `cobranzas_evaluaciones` (
   CONSTRAINT `fk_cobranzas_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Bloqueos manuales de horarios/días en la agenda de Centria (gestionados por Nicole Ismodes)
+CREATE TABLE IF NOT EXISTS `centria_bloqueos` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `psicologo_id` INT UNSIGNED NULL COMMENT 'NULL = bloqueo general de Centria; con ID = cita interna/bloqueo de ese psicólogo',
+  `fecha` DATE NOT NULL,
+  `hora` TIME NULL COMMENT 'NULL significa bloqueo de todo el día',
+  `hora_fin` TIME NULL,
+  `motivo` VARCHAR(255) NULL,
+  `creado_por` INT UNSIGNED NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_bloqueo_fecha` (`fecha`),
+  KEY `idx_bloqueo_psi` (`psicologo_id`),
+  CONSTRAINT `fk_bloqueo_psicologo` FOREIGN KEY (`psicologo_id`) REFERENCES `usuarios` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_bloqueo_usuario` FOREIGN KEY (`creado_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Usuarios iniciales de prueba (clave por defecto: Catolica2026! - cambiar en producción)
 INSERT IGNORE INTO `usuarios` (`nombre_completo`, `email`, `password_hash`, `rol`, `codigo_referido`) VALUES
 ('Super Administrador', 'admin@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'super_admin', NULL),
 ('Jefa de Admisión', 'jefa.admision@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'jefa', NULL),
 ('Asesora María López', 'correoprueba3@colegiolacatolica.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'MLOPEZ'),
 ('Asesora Valeria Torres', 'valeria.torres@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'VTORRES'),
-('Especialista Centria', 'centria@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'centria', NULL),
+('Nicole Ismodes', 'centria@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'centria', NULL),
+('Psicóloga Ana Pérez', 'ana.perez@centria.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'psicologo_centria', NULL),
+('Psicólogo Carlos Ruiz', 'carlos.ruiz@centria.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'psicologo_centria', NULL),
 ('Área de Cobranzas', 'cobranzas@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'cobranzas', NULL);

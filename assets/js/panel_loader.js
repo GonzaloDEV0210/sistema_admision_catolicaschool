@@ -1,4 +1,24 @@
 document.addEventListener('DOMContentLoaded', () => {
+    // Toggle menú lateral (sidebar) en móvil/tablet
+    const mobileNavToggle = document.getElementById('mobileNavToggle');
+    const appSidebar = document.getElementById('appSidebar');
+    const sidebarBackdrop = document.getElementById('sidebarBackdrop');
+    if (mobileNavToggle && appSidebar) {
+        const closeSidebar = () => {
+            appSidebar.classList.remove('open');
+            if (sidebarBackdrop) sidebarBackdrop.classList.remove('open');
+            mobileNavToggle.setAttribute('aria-expanded', 'false');
+        };
+        mobileNavToggle.addEventListener('click', () => {
+            const isOpen = appSidebar.classList.toggle('open');
+            if (sidebarBackdrop) sidebarBackdrop.classList.toggle('open', isOpen);
+            mobileNavToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        });
+        if (sidebarBackdrop) {
+            sidebarBackdrop.addEventListener('click', closeSidebar);
+        }
+    }
+
     // Crear overlay global si no existe
     let overlay = document.getElementById('globalLoadingOverlay');
     if (!overlay) {

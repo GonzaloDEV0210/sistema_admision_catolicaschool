@@ -22,8 +22,12 @@ if (!$postulacion) {
     exit('Postulación no encontrada.');
 }
 
-// Asesora solo descarga de sus propios postulantes; Centria, Jefa y Super Admin pueden descargar cualquiera
+// Asesora solo descarga de sus propios postulantes; Psicólogo solo de los suyos; Nicole (centria), Jefa y Super Admin cualquiera
 if (isAsesora($user) && (int) ($postulacion['asesora_id'] ?? 0) !== (int) $user['id']) {
+    http_response_code(403);
+    exit('No tiene permiso para descargar este documento.');
+}
+if (isPsicologoCentria($user) && (int) ($postulacion['centria_psicologo_id'] ?? 0) !== (int) $user['id']) {
     http_response_code(403);
     exit('No tiene permiso para descargar este documento.');
 }

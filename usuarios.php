@@ -28,7 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashError = 'Complete nombre, correo y contraseña.';
             } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $flashError = 'Ingrese un correo electrónico válido.';
-            } elseif (!in_array($rol, ['asesora', 'jefa', 'centria', 'cobranzas', 'super_admin'], true)) {
+            } elseif (!in_array($rol, ['asesora', 'jefa', 'centria', 'psicologo_centria', 'cobranzas', 'super_admin'], true)) {
                 $flashError = 'Rol inválido.';
             } elseif ($rol === 'asesora' && $ref === '') {
                 $flashError = 'Las asesoras deben tener un código de referido (ej. JPEREZ) para su enlace.';
@@ -63,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashError = 'Complete nombre y correo del usuario.';
             } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 $flashError = 'Ingrese un correo electrónico válido.';
-            } elseif (!in_array($rol, ['asesora', 'jefa', 'centria', 'cobranzas', 'super_admin'], true)) {
+            } elseif (!in_array($rol, ['asesora', 'jefa', 'centria', 'psicologo_centria', 'cobranzas', 'super_admin'], true)) {
                 $flashError = 'Rol inválido.';
             } elseif ($targetId === (int) $user['id'] && $rol !== 'super_admin') {
                 $flashError = 'No puede cambiar su propio rol de Super Administrador.';
@@ -163,7 +163,7 @@ $baseUrl = getBaseUrl();
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/panel.css">
+    <link rel="stylesheet" href="assets/css/panel.css?v=3">
 </head>
 <body>
     <?php require __DIR__ . '/includes/navbar.php'; ?>
@@ -209,7 +209,8 @@ $baseUrl = getBaseUrl();
                     <select id="rol" name="rol" class="form-control">
                         <option value="asesora">Asesora de Admisión</option>
                         <option value="jefa">Jefa de Admisión (solo revisión)</option>
-                        <option value="centria">Centria (Área Psicológica)</option>
+                        <option value="centria">Gestora Centria</option>
+                        <option value="psicologo_centria">Psicólogo Centria</option>
                         <option value="cobranzas">Cobranzas</option>
                         <option value="super_admin">Super Administrador</option>
                     </select>
@@ -407,7 +408,8 @@ $baseUrl = getBaseUrl();
                             <select id="edit_rol" name="rol" class="form-control">
                                 <option value="asesora">Asesora de Admisión</option>
                                 <option value="jefa">Jefa de Admisión</option>
-                                <option value="centria">Centria (Área Psicológica)</option>
+                                <option value="centria">Gestora Centria</option>
+                                <option value="psicologo_centria">Psicólogo Centria</option>
                                 <option value="cobranzas">Cobranzas</option>
                                 <option value="super_admin">Super Administrador</option>
                             </select>

@@ -72,6 +72,11 @@ function isCentria(array $user): bool
     return ($user['rol'] ?? '') === 'centria';
 }
 
+function isPsicologoCentria(array $user): bool
+{
+    return ($user['rol'] ?? '') === 'psicologo_centria';
+}
+
 function isCobranzas(array $user): bool
 {
     return ($user['rol'] ?? '') === 'cobranzas';
@@ -80,9 +85,9 @@ function isCobranzas(array $user): bool
 function getHomeUrlForRole(string $rol): string
 {
     return match ($rol) {
-        'centria'   => 'centria_panel.php',
-        'cobranzas' => 'cobranzas_panel.php',
-        default     => 'panel.php',
+        'centria', 'psicologo_centria' => 'centria_panel.php',
+        'cobranzas'                    => 'cobranzas_panel.php',
+        default                        => 'panel.php',
     };
 }
 
@@ -132,12 +137,13 @@ function getBaseUrl(): string
 function getRoleLabel(string $rol): string
 {
     return match ($rol) {
-        'super_admin' => 'Super Administrador',
-        'jefa'        => 'Jefa de Admisión',
-        'asesora'     => 'Asesora de Admisión',
-        'centria'     => 'Centria',
-        'cobranzas'   => 'Cobranzas',
-        default       => $rol,
+        'super_admin'       => 'Super Administrador',
+        'jefa'              => 'Jefa de Admisión',
+        'asesora'           => 'Asesora de Admisión',
+        'centria'           => 'Gestora Centria',
+        'psicologo_centria' => 'Psicólogo Centria',
+        'cobranzas'         => 'Cobranzas',
+        default             => $rol,
     };
 }
 
@@ -167,11 +173,10 @@ function calcularEstadoAutomatico(array $p): string
 
     $flujo = getFlujoPorGrado((string) $p['nivel_postulacion'], (string) $p['grado_postulacion']);
 
-    $vgEst = (string) ($p['visita_guiada_estado'] ?? 'pendiente');
     $ecEst = (string) ($p['entrevista_centria_estado'] ?? 'pendiente');
     $eeEst = (string) ($p['experiencia_examen_estado'] ?? 'pendiente');
 
-    $estadosRelevantes = [$vgEst, $ecEst];
+    $estadosRelevantes = [$ecEst];
     if ($flujo['requiere_experiencia_examen']) {
         $estadosRelevantes[] = $eeEst;
     }
@@ -184,7 +189,7 @@ function calcularEstadoAutomatico(array $p): string
     }
 
     // 2. Si todas las etapas según el grado están realizadas -> Evaluación completa
-    $todasRealizadas = ($vgEst === 'realizada' && $ecEst === 'realizada');
+    $todasRealizadas = ($ecEst === 'realizada');
     if ($flujo['requiere_experiencia_examen']) {
         $todasRealizadas = $todasRealizadas && ($eeEst === 'realizada');
     }
@@ -193,8 +198,7 @@ function calcularEstadoAutomatico(array $p): string
     }
 
     // 3. Si al menos hay una fecha o cita programada/realizada -> En proceso
-    $tieneAvance = !empty($p['visita_guiada_fecha'])
-        || !empty($p['entrevista_centria_fecha'])
+    $tieneAvance = !empty($p['entrevista_centria_fecha'])
         || ($flujo['requiere_experiencia_examen'] && !empty($p['experiencia_examen_fecha']));
 
     foreach ($estadosRelevantes as $est) {
@@ -260,16 +264,54 @@ function getCitaEstadoMeta(string $estado): array
     };
 }
 
-function formatFechaHora(?string $fecha, ?string $hora): string
+function formatFechaHora(?string $fecha, ?string $hora, ?string $horaFin = null): string
 {
     if (!$fecha) {
         return 'Sin agendar';
     }
     $f = date('d/m/Y', strtotime($fecha));
     if ($hora) {
-        return $f . ' ' . date('H:i', strtotime($hora));
+        $ini = date('H:i', strtotime($hora));
+        if ($horaFin) {
+            return $f . ' ' . $ini . ' - ' . date('H:i', strtotime($horaFin));
+        }
+        return $f . ' ' . $ini;
     }
     return $f;
+}
+
+/**
+ * Devuelve lista de horarios cada 30 minutos (ej. 08:00, 08:30, ..., 18:00).
+ */
+function getMediaHoraSlots(string $inicio = '08:00', string $fin = '18:00'): array
+{
+    $slots = [];
+    $cur = strtotime("2000-01-01 {$inicio}");
+    $end = strtotime("2000-01-01 {$fin}");
+    while ($cur <= $end) {
+        $slots[] = date('H:i', $cur);
+        $cur = strtotime('+30 minutes', $cur);
+    }
+    return $slots;
+}
+
+function normalizeTimeStr(?string $t): ?string
+{
+    if ($t === null || trim($t) === '') {
+        return null;
+    }
+    $t = trim($t);
+    return strlen($t) === 5 ? $t . ':00' : $t;
+}
+
+function defaultEndTime(string $startNorm): string
+{
+    return date('H:i:s', strtotime("2000-01-01 {$startNorm} +30 minutes"));
+}
+
+function timeRangesOverlap(string $s1, string $e1, string $s2, string $e2): bool
+{
+    return $s1 < $e2 && $e1 > $s2;
 }
 
 /**
@@ -300,4 +342,193 @@ function decryptVisiblePassword(?string $stored): ?string
     $enc = substr($raw, 16);
     $dec = openssl_decrypt($enc, 'AES-256-CBC', $key, OPENSSL_RAW_DATA, $iv);
     return $dec !== false ? $dec : null;
+}
+
+/**
+ * Devuelve la lista de psicólogos activos (Nicole Ismodes + psicólogos Centria)
+ * indicando para cada uno si está disponible u ocupado por traslape de horario en [hora, horaFin).
+ */
+function getPsicologosDisponibilidadParaSlot(PDO $pdo, ?string $fecha, ?string $hora, ?string $horaFin = null, int $ignorePostulacionId = 0): array
+{
+    $psicologos = $pdo->query(
+        "SELECT id, nombre_completo, rol
+         FROM usuarios
+         WHERE rol IN ('centria', 'psicologo_centria') AND activo = 1
+         ORDER BY FIELD(rol, 'centria', 'psicologo_centria'), nombre_completo ASC"
+    )->fetchAll();
+
+    if (!$fecha) {
+        foreach ($psicologos as &$psi) {
+            $psi['disponible'] = true;
+            $psi['motivo_ocupado'] = '';
+        }
+        return $psicologos;
+    }
+
+    $horaIniNorm = normalizeTimeStr($hora);
+    $horaFinNorm = normalizeTimeStr($horaFin);
+    if ($horaIniNorm !== null && ($horaFinNorm === null || $horaFinNorm <= $horaIniNorm)) {
+        $horaFinNorm = defaultEndTime($horaIniNorm);
+    }
+
+    // Bloqueos generales o por psicólogo en esa fecha
+    $stmtBloq = $pdo->prepare('SELECT psicologo_id, hora, hora_fin, motivo FROM centria_bloqueos WHERE fecha = :fecha');
+    $stmtBloq->execute([':fecha' => $fecha]);
+    $bloqueos = $stmtBloq->fetchAll();
+
+    $bloqueoGeneral = null;
+    $bloqueosPorPsi = [];
+    foreach ($bloqueos as $b) {
+        $bIni = $b['hora'];
+        $bFin = $b['hora_fin'] ?: ($bIni ? defaultEndTime($bIni) : null);
+
+        $aplica = false;
+        if ($bIni === null) {
+            $aplica = true; // Todo el día
+        } elseif ($horaIniNorm !== null && timeRangesOverlap($horaIniNorm, $horaFinNorm, $bIni, $bFin)) {
+            $aplica = true;
+        }
+
+        if (!$aplica) {
+            continue;
+        }
+
+        if ($b['psicologo_id'] === null) {
+            $bloqueoGeneral = $b['motivo'] ?: 'Bloqueado por Centria';
+        } else {
+            $bloqueosPorPsi[(int) $b['psicologo_id']] = $b['motivo'] ?: 'Cliente interno Centria';
+        }
+    }
+
+    // Citas de postulantes ya asignadas en esa fecha con traslape de horario
+    $ocupadosPost = [];
+    if ($horaIniNorm !== null) {
+        $stmtOc = $pdo->prepare(
+            "SELECT centria_psicologo_id, codigo_seguimiento, entrevista_centria_hora, entrevista_centria_hora_fin
+             FROM postulaciones
+             WHERE entrevista_centria_fecha = :fecha
+               AND entrevista_centria_hora IS NOT NULL
+               AND entrevista_centria_estado != 'no_asistio'
+               AND centria_psicologo_id IS NOT NULL
+               AND id != :ignore_id"
+        );
+        $stmtOc->execute([':fecha' => $fecha, ':ignore_id' => $ignorePostulacionId]);
+        foreach ($stmtOc->fetchAll() as $oc) {
+            $cIni = $oc['entrevista_centria_hora'];
+            $cFin = $oc['entrevista_centria_hora_fin'] ?: defaultEndTime($cIni);
+            if (timeRangesOverlap($horaIniNorm, $horaFinNorm, $cIni, $cFin)) {
+                $ocupadosPost[(int) $oc['centria_psicologo_id']] = 'Postulante ' . $oc['codigo_seguimiento'];
+            }
+        }
+    }
+
+    foreach ($psicologos as &$psi) {
+        $pid = (int) $psi['id'];
+        if ($bloqueoGeneral !== null) {
+            $psi['disponible'] = false;
+            $psi['motivo_ocupado'] = $bloqueoGeneral;
+        } elseif (isset($bloqueosPorPsi[$pid])) {
+            $psi['disponible'] = false;
+            $psi['motivo_ocupado'] = $bloqueosPorPsi[$pid];
+        } elseif (isset($ocupadosPost[$pid])) {
+            $psi['disponible'] = false;
+            $psi['motivo_ocupado'] = $ocupadosPost[$pid];
+        } else {
+            $psi['disponible'] = true;
+            $psi['motivo_ocupado'] = '';
+        }
+    }
+
+    return $psicologos;
+}
+
+/**
+ * Verifica si un rango horario [hora, horaFin) en Centria está disponible, copado o bloqueado.
+ */
+function checkCentriaSlotAvailability(PDO $pdo, string $fecha, ?string $hora, ?string $horaFin = null, ?int $ignorePostulacionId = null): array
+{
+    $horaIniNorm = normalizeTimeStr($hora);
+    $horaFinNorm = normalizeTimeStr($horaFin);
+    if ($horaIniNorm !== null && ($horaFinNorm === null || $horaFinNorm <= $horaIniNorm)) {
+        $horaFinNorm = defaultEndTime($horaIniNorm);
+    }
+
+    // 1. Verificar bloqueos generales (psicologo_id IS NULL)
+    $stmtBloq = $pdo->prepare(
+        'SELECT hora, hora_fin, motivo FROM centria_bloqueos WHERE psicologo_id IS NULL AND fecha = :fecha'
+    );
+    $stmtBloq->execute([':fecha' => $fecha]);
+    foreach ($stmtBloq->fetchAll() as $b) {
+        $bIni = $b['hora'];
+        $bFin = $b['hora_fin'] ?: ($bIni ? defaultEndTime($bIni) : null);
+        if ($bIni === null || ($horaIniNorm !== null && timeRangesOverlap($horaIniNorm, $horaFinNorm, $bIni, $bFin))) {
+            $motivo = trim((string) ($b['motivo'] ?? ''));
+            return [
+                'available'        => false,
+                'status'           => 'bloqueado',
+                'reason'           => 'Horario bloqueado por Centria' . ($motivo !== '' ? " ({$motivo})" : '.'),
+                'total_psicologos' => 0,
+                'ocupados'         => 0,
+                'libres'           => 0,
+            ];
+        }
+    }
+
+    // 2. Evaluar disponibilidad real contando psicólogos ocupados por postulantes O clientes internos
+    $lista = getPsicologosDisponibilidadParaSlot($pdo, $fecha, $horaIniNorm, $horaFinNorm, (int) ($ignorePostulacionId ?? 0));
+    $totalPsicologos = count($lista);
+    $libres = 0;
+    foreach ($lista as $psi) {
+        if ($psi['disponible']) {
+            $libres++;
+        }
+    }
+
+    // Además, considerar entrevistas sin psicólogo aún asignado con traslape
+    $sinAsignar = 0;
+    if ($horaIniNorm !== null) {
+        $sqlSin = "SELECT entrevista_centria_hora, entrevista_centria_hora_fin
+                   FROM postulaciones
+                   WHERE entrevista_centria_fecha = :fecha
+                     AND entrevista_centria_hora IS NOT NULL
+                     AND entrevista_centria_estado != 'no_asistio'
+                     AND centria_psicologo_id IS NULL";
+        $pSin = [':fecha' => $fecha];
+        if ($ignorePostulacionId !== null && $ignorePostulacionId > 0) {
+            $sqlSin .= ' AND id != :ignore_id';
+            $pSin[':ignore_id'] = $ignorePostulacionId;
+        }
+        $stmtSin = $pdo->prepare($sqlSin);
+        $stmtSin->execute($pSin);
+        foreach ($stmtSin->fetchAll() as $sRow) {
+            $sIni = $sRow['entrevista_centria_hora'];
+            $sFin = $sRow['entrevista_centria_hora_fin'] ?: defaultEndTime($sIni);
+            if (timeRangesOverlap($horaIniNorm, $horaFinNorm, $sIni, $sFin)) {
+                $sinAsignar++;
+            }
+        }
+    }
+
+    $libresReales = max(0, $libres - $sinAsignar);
+    $ocupados = max(0, $totalPsicologos - $libresReales);
+
+    if ($horaIniNorm !== null && $libresReales <= 0) {
+        return [
+            'available'        => false,
+            'status'           => 'copado',
+            'reason'           => 'Todos los psicólogos de Centria están copados en ese horario.',
+            'total_psicologos' => $totalPsicologos,
+            'ocupados'         => $ocupados,
+            'libres'           => 0,
+        ];
+    }
+
+    return [
+        'available'        => true,
+        'status'           => 'disponible',
+        'reason'           => "{$libresReales} de {$totalPsicologos} cupo(s) disponible(s).",
+        'total_psicologos' => $totalPsicologos,
+        'ocupados'         => $ocupados,
+        'libres'           => $libresReales,
+    ];
 }

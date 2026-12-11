@@ -65,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/panel.css">
+    <link rel="stylesheet" href="assets/css/panel.css?v=3">
 </head>
 <body class="login-page">
     <div class="brand-ribbon"></div>
@@ -104,7 +104,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 • <strong>Jefa (solo lectura):</strong> jefa.admision@catolicaschool.edu.pe<br>
                 • <strong>Asesora 1 (MLOPEZ):</strong> correoprueba3@colegiolacatolica.edu.pe<br>
                 • <strong>Asesora 2 (VTORRES):</strong> valeria.torres@catolicaschool.edu.pe<br>
-                • <strong>Centria:</strong> centria@catolicaschool.edu.pe<br>
+                • <strong>Gestora Centria (Nicole Ismodes):</strong> centria@catolicaschool.edu.pe<br>
+                • <strong>Psicólogo Centria:</strong> ana.perez@centria.pe<br>
                 • <strong>Cobranzas:</strong> cobranzas@catolicaschool.edu.pe
             </div>
         </div>

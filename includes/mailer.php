@@ -143,9 +143,8 @@ function procesarRecordatoriosProximos(PDO $pdo, ?int $onlyAsesoraId = null): ar
     $summary = ['enviados' => 0, 'pendientes_smtp' => 0, 'errores' => 0, 'omitidos' => 0];
 
     $tipos = [
-        'visita_guiada'      => ['label' => 'Visita Guiada con PPFF',          'f' => 'visita_guiada_fecha',      'h' => 'visita_guiada_hora',      'e' => 'visita_guiada_estado'],
-        'entrevista_centria' => ['label' => 'Entrevista con Centria',          'f' => 'entrevista_centria_fecha', 'h' => 'entrevista_centria_hora', 'e' => 'entrevista_centria_estado'],
-        'experiencia_examen' => ['label' => 'Experiencia en aula y examen',    'f' => 'experiencia_examen_fecha', 'h' => 'experiencia_examen_hora', 'e' => 'experiencia_examen_estado'],
+        'entrevista_centria' => ['label' => 'Entrevista con Centria',       'f' => 'entrevista_centria_fecha', 'h' => 'entrevista_centria_hora', 'e' => 'entrevista_centria_estado'],
+        'experiencia_examen' => ['label' => 'Experiencia en aula y examen', 'f' => 'experiencia_examen_fecha', 'h' => 'experiencia_examen_hora', 'e' => 'experiencia_examen_estado'],
     ];
 
     foreach ($rows as $row) {

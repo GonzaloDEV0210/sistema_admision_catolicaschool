@@ -34,91 +34,92 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
             $flujoPost = getFlujoPorGrado($targetPost['nivel_postulacion'], $targetPost['grado_postulacion']);
             $validCitaEstados = ['pendiente', 'programada', 'realizada', 'reprogramada', 'no_asistio'];
 
-            $vgFecha  = trim((string) ($_POST['visita_guiada_fecha'] ?? ''));
-            $vgHora   = trim((string) ($_POST['visita_guiada_hora'] ?? ''));
-            $vgEstado = (string) ($_POST['visita_guiada_estado'] ?? 'pendiente');
-            $vgNotas  = trim((string) ($_POST['visita_guiada_notas'] ?? ''));
+            $ecFecha   = trim((string) ($_POST['entrevista_centria_fecha'] ?? ''));
+            $ecHora    = trim((string) ($_POST['entrevista_centria_hora'] ?? ''));
+            $ecHoraFin = trim((string) ($_POST['entrevista_centria_hora_fin'] ?? ''));
+            $ecEstado  = (string) ($_POST['entrevista_centria_estado'] ?? 'pendiente');
+            $ecNotas   = trim((string) ($_POST['entrevista_centria_notas'] ?? ''));
 
-            $ecFecha  = trim((string) ($_POST['entrevista_centria_fecha'] ?? ''));
-            $ecHora   = trim((string) ($_POST['entrevista_centria_hora'] ?? ''));
-            $ecEstado = (string) ($_POST['entrevista_centria_estado'] ?? 'pendiente');
-            $ecNotas  = trim((string) ($_POST['entrevista_centria_notas'] ?? ''));
+            $eeFecha   = trim((string) ($_POST['experiencia_examen_fecha'] ?? ''));
+            $eeHora    = trim((string) ($_POST['experiencia_examen_hora'] ?? ''));
+            $eeHoraFin = trim((string) ($_POST['experiencia_examen_hora_fin'] ?? ''));
+            $eeEstado  = (string) ($_POST['experiencia_examen_estado'] ?? 'pendiente');
+            $eeNotas   = trim((string) ($_POST['experiencia_examen_notas'] ?? ''));
 
-            $eeFecha  = trim((string) ($_POST['experiencia_examen_fecha'] ?? ''));
-            $eeHora   = trim((string) ($_POST['experiencia_examen_hora'] ?? ''));
-            $eeEstado = (string) ($_POST['experiencia_examen_estado'] ?? 'pendiente');
-            $eeNotas  = trim((string) ($_POST['experiencia_examen_notas'] ?? ''));
-
-            if ($flujoPost['requiere_experiencia_examen'] && $ecFecha !== '' && $eeFecha === '') {
-                $eeFecha = $ecFecha;
-            }
-
-            if ($vgFecha !== '' && $ecFecha !== '' && $ecFecha <= $vgFecha) {
-                $flashError = 'La entrevista familiar con Centria debe agendarse en un día posterior y distinto al día de la Visita Guiada.';
-            } elseif ($flujoPost['requiere_experiencia_examen'] && $vgFecha !== '' && $eeFecha !== '' && $eeFecha <= $vgFecha) {
-                $flashError = 'La experiencia en aula y examen de conocimientos debe agendarse en un día posterior y distinto al día de la Visita Guiada.';
+            if ($flujoPost['requiere_experiencia_examen'] && $ecFecha !== '' && $eeFecha !== '' && $eeFecha <= $ecFecha) {
+                $flashError = 'La experiencia en aula y examen de conocimientos debe agendarse en un día posterior y distinto a la Entrevista con Centria.';
+            } elseif (($ecHora !== '' && $ecHoraFin !== '' && $ecHoraFin <= $ecHora)
+                || ($flujoPost['requiere_experiencia_examen'] && $eeHora !== '' && $eeHoraFin !== '' && $eeHoraFin <= $eeHora)) {
+                $flashError = 'La hora de fin debe ser posterior a la hora de inicio.';
             } else {
-                if (!in_array($vgEstado, $validCitaEstados, true)) $vgEstado = 'pendiente';
-                if (!in_array($ecEstado, $validCitaEstados, true)) $ecEstado = 'pendiente';
-                if (!in_array($eeEstado, $validCitaEstados, true)) $eeEstado = 'pendiente';
-
-                if ($vgFecha !== '' && $vgEstado === 'pendiente') $vgEstado = 'programada';
-                if ($ecFecha !== '' && $ecEstado === 'pendiente') $ecEstado = 'programada';
-                if ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '' && $eeEstado === 'pendiente') {
-                    $eeEstado = 'programada';
+                $slotCheck = ['available' => true];
+                if ($ecFecha !== '') {
+                    $slotCheck = checkCentriaSlotAvailability(
+                        $pdo,
+                        $ecFecha,
+                        $ecHora !== '' ? $ecHora : null,
+                        $ecHoraFin !== '' ? $ecHoraFin : null,
+                        $postId
+                    );
                 }
 
-                $nuevoEstadoGeneral = calcularEstadoAutomatico([
-                    'estado'                     => $targetPost['estado'],
-                    'nivel_postulacion'          => $targetPost['nivel_postulacion'],
-                    'grado_postulacion'          => $targetPost['grado_postulacion'],
-                    'visita_guiada_fecha'        => $vgFecha !== '' ? $vgFecha : null,
-                    'visita_guiada_estado'       => $vgEstado,
-                    'entrevista_centria_fecha'   => $ecFecha !== '' ? $ecFecha : null,
-                    'entrevista_centria_estado'  => $ecEstado,
-                    'experiencia_examen_fecha'   => ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '') ? $eeFecha : null,
-                    'experiencia_examen_estado'  => $flujoPost['requiere_experiencia_examen'] ? $eeEstado : 'pendiente',
-                ]);
+                if (!$slotCheck['available']) {
+                    $flashError = $slotCheck['reason'] . ' Elija otro horario disponible en Centria.';
+                } else {
+                    if (!in_array($ecEstado, $validCitaEstados, true)) $ecEstado = 'pendiente';
+                    if (!in_array($eeEstado, $validCitaEstados, true)) $eeEstado = 'pendiente';
 
-                $updAgenda = $pdo->prepare(
-                    'UPDATE postulaciones SET
-                        visita_guiada_fecha = :vg_fecha,
-                        visita_guiada_hora = :vg_hora,
-                        visita_guiada_estado = :vg_estado,
-                        visita_guiada_notas = :vg_notas,
-                        entrevista_centria_fecha = :ec_fecha,
-                        entrevista_centria_hora = :ec_hora,
-                        entrevista_centria_estado = :ec_estado,
-                        entrevista_centria_notas = :ec_notas,
-                        experiencia_examen_fecha = :ee_fecha,
-                        experiencia_examen_hora = :ee_hora,
-                        experiencia_examen_estado = :ee_estado,
-                        experiencia_examen_notas = :ee_notas,
-                        estado = :estado_general
-                     WHERE id = :id'
-                );
-                $updAgenda->execute([
-                    ':vg_fecha'       => $vgFecha !== '' ? $vgFecha : null,
-                    ':vg_hora'        => $vgHora !== '' ? $vgHora : null,
-                    ':vg_estado'      => $vgEstado,
-                    ':vg_notas'       => $vgNotas !== '' ? $vgNotas : null,
-                    ':ec_fecha'       => $ecFecha !== '' ? $ecFecha : null,
-                    ':ec_hora'        => $ecHora !== '' ? $ecHora : null,
-                    ':ec_estado'      => $ecEstado,
-                    ':ec_notas'       => $ecNotas !== '' ? $ecNotas : null,
-                    ':ee_fecha'       => ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '') ? $eeFecha : null,
-                    ':ee_hora'        => ($flujoPost['requiere_experiencia_examen'] && $eeHora !== '') ? $eeHora : null,
-                    ':ee_estado'      => $flujoPost['requiere_experiencia_examen'] ? $eeEstado : 'pendiente',
-                    ':ee_notas'       => ($flujoPost['requiere_experiencia_examen'] && $eeNotas !== '') ? $eeNotas : null,
-                    ':estado_general' => $nuevoEstadoGeneral,
-                    ':id'             => $postId,
-                ]);
+                    if ($ecFecha !== '' && $ecEstado === 'pendiente') $ecEstado = 'programada';
+                    if ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '' && $eeEstado === 'pendiente') {
+                        $eeEstado = 'programada';
+                    }
 
-                $recRes = procesarRecordatoriosProximos($pdo, $targetPost['asesora_id'] ? (int) $targetPost['asesora_id'] : null);
-                $estadoAutoLabel = getEstadoMeta($nuevoEstadoGeneral)['label'];
-                $flashSuccess = "Agenda guardada. Estado actualizado automáticamente a: {$estadoAutoLabel}.";
-                if ($recRes['enviados'] > 0) {
-                    $flashSuccess .= " Se envió {$recRes['enviados']} recordatorio(s) al correo de la asesora.";
+                    $nuevoEstadoGeneral = calcularEstadoAutomatico([
+                        'estado'                     => $targetPost['estado'],
+                        'nivel_postulacion'          => $targetPost['nivel_postulacion'],
+                        'grado_postulacion'          => $targetPost['grado_postulacion'],
+                        'entrevista_centria_fecha'   => $ecFecha !== '' ? $ecFecha : null,
+                        'entrevista_centria_estado'  => $ecEstado,
+                        'experiencia_examen_fecha'   => ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '') ? $eeFecha : null,
+                        'experiencia_examen_estado'  => $flujoPost['requiere_experiencia_examen'] ? $eeEstado : 'pendiente',
+                    ]);
+
+                    $updAgenda = $pdo->prepare(
+                        'UPDATE postulaciones SET
+                            entrevista_centria_fecha = :ec_fecha,
+                            entrevista_centria_hora = :ec_hora,
+                            entrevista_centria_hora_fin = :ec_hora_fin,
+                            entrevista_centria_estado = :ec_estado,
+                            entrevista_centria_notas = :ec_notas,
+                            experiencia_examen_fecha = :ee_fecha,
+                            experiencia_examen_hora = :ee_hora,
+                            experiencia_examen_hora_fin = :ee_hora_fin,
+                            experiencia_examen_estado = :ee_estado,
+                            experiencia_examen_notas = :ee_notas,
+                            estado = :estado_general
+                         WHERE id = :id'
+                    );
+                    $updAgenda->execute([
+                        ':ec_fecha'       => $ecFecha !== '' ? $ecFecha : null,
+                        ':ec_hora'        => $ecHora !== '' ? $ecHora : null,
+                        ':ec_hora_fin'    => ($ecHora !== '' && $ecHoraFin !== '') ? $ecHoraFin : null,
+                        ':ec_estado'      => $ecEstado,
+                        ':ec_notas'       => $ecNotas !== '' ? $ecNotas : null,
+                        ':ee_fecha'       => ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '') ? $eeFecha : null,
+                        ':ee_hora'        => ($flujoPost['requiere_experiencia_examen'] && $eeHora !== '') ? $eeHora : null,
+                        ':ee_hora_fin'    => ($flujoPost['requiere_experiencia_examen'] && $eeHora !== '' && $eeHoraFin !== '') ? $eeHoraFin : null,
+                        ':ee_estado'      => $flujoPost['requiere_experiencia_examen'] ? $eeEstado : 'pendiente',
+                        ':ee_notas'       => ($flujoPost['requiere_experiencia_examen'] && $eeNotas !== '') ? $eeNotas : null,
+                        ':estado_general' => $nuevoEstadoGeneral,
+                        ':id'             => $postId,
+                    ]);
+
+                    $recRes = procesarRecordatoriosProximos($pdo, $targetPost['asesora_id'] ? (int) $targetPost['asesora_id'] : null);
+                    $estadoAutoLabel = getEstadoMeta($nuevoEstadoGeneral)['label'];
+                    $flashSuccess = "Agenda guardada. Estado actualizado automáticamente a: {$estadoAutoLabel}.";
+                    if ($recRes['enviados'] > 0) {
+                        $flashSuccess .= " Se envió {$recRes['enviados']} recordatorio(s) al correo de la asesora.";
+                    }
                 }
             }
         }
@@ -203,14 +204,17 @@ $sql = "SELECT
             p.estado,
             p.visita_guiada_fecha,
             p.visita_guiada_hora,
+            p.visita_guiada_hora_fin,
             p.visita_guiada_estado,
             p.visita_guiada_notas,
             p.entrevista_centria_fecha,
             p.entrevista_centria_hora,
+            p.entrevista_centria_hora_fin,
             p.entrevista_centria_estado,
             p.entrevista_centria_notas,
             p.experiencia_examen_fecha,
             p.experiencia_examen_hora,
+            p.experiencia_examen_hora_fin,
             p.experiencia_examen_estado,
             p.experiencia_examen_notas,
             p.created_at,
@@ -255,7 +259,6 @@ $limDate = date('Y-m-d', strtotime('+' . (defined('REMINDER_DAYS_AHEAD') ? REMIN
 $remWhere = isAsesora($user) ? 'AND p.asesora_id = :rem_asesora' : '';
 $stmtRem = $pdo->prepare(
     "SELECT p.id, p.codigo_seguimiento, p.postulante_nombres, p.postulante_apellidos,
-            p.visita_guiada_fecha, p.visita_guiada_hora, p.visita_guiada_estado,
             p.entrevista_centria_fecha, p.entrevista_centria_hora, p.entrevista_centria_estado,
             p.experiencia_examen_fecha, p.experiencia_examen_hora, p.experiencia_examen_estado,
             u.nombre_completo AS asesora_nombre, u.email AS asesora_email
@@ -264,22 +267,18 @@ $stmtRem = $pdo->prepare(
      WHERE p.estado NOT IN ('aprobado', 'rechazado')
        {$remWhere}
        AND (
-           (p.visita_guiada_fecha BETWEEN :h1 AND :l1 AND p.visita_guiada_estado IN ('programada', 'reprogramada'))
-           OR (p.entrevista_centria_fecha BETWEEN :h2 AND :l2 AND p.entrevista_centria_estado IN ('programada', 'reprogramada'))
+           (p.entrevista_centria_fecha BETWEEN :h2 AND :l2 AND p.entrevista_centria_estado IN ('programada', 'reprogramada'))
            OR (p.experiencia_examen_fecha BETWEEN :h3 AND :l3 AND p.experiencia_examen_estado IN ('programada', 'reprogramada'))
        )
-     ORDER BY COALESCE(p.visita_guiada_fecha, p.entrevista_centria_fecha, p.experiencia_examen_fecha) ASC"
+     ORDER BY COALESCE(p.entrevista_centria_fecha, p.experiencia_examen_fecha) ASC"
 );
-$remParams = [':h1' => $hoyDate, ':l1' => $limDate, ':h2' => $hoyDate, ':l2' => $limDate, ':h3' => $hoyDate, ':l3' => $limDate];
+$remParams = [':h2' => $hoyDate, ':l2' => $limDate, ':h3' => $hoyDate, ':l3' => $limDate];
 if (isAsesora($user)) {
     $remParams[':rem_asesora'] = (int) $user['id'];
 }
 $stmtRem->execute($remParams);
 $citasProximas = [];
 foreach ($stmtRem->fetchAll() as $r) {
-    if (!empty($r['visita_guiada_fecha']) && $r['visita_guiada_fecha'] >= $hoyDate && $r['visita_guiada_fecha'] <= $limDate && in_array($r['visita_guiada_estado'], ['programada', 'reprogramada'], true)) {
-        $citasProximas[] = ['tipo' => 'Visita Guiada', 'fecha' => $r['visita_guiada_fecha'], 'hora' => $r['visita_guiada_hora'], 'row' => $r];
-    }
     if (!empty($r['entrevista_centria_fecha']) && $r['entrevista_centria_fecha'] >= $hoyDate && $r['entrevista_centria_fecha'] <= $limDate && in_array($r['entrevista_centria_estado'], ['programada', 'reprogramada'], true)) {
         $citasProximas[] = ['tipo' => 'Entrevista Centria', 'fecha' => $r['entrevista_centria_fecha'], 'hora' => $r['entrevista_centria_hora'], 'row' => $r];
     }
@@ -309,12 +308,19 @@ if (!empty($user['codigo_referido'])) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/panel.css">
+    <link rel="stylesheet" href="assets/css/panel.css?v=3">
 </head>
 <body>
     <?php require __DIR__ . '/includes/navbar.php'; ?>
 
     <main class="panel-container">
+        <div class="page-header">
+            <div>
+                <h1>Panel de Postulaciones</h1>
+                <p>Seguimiento de familias postulantes, citas programadas y evaluaciones de admisión</p>
+            </div>
+        </div>
+
         <?php if ($flashSuccess !== ''): ?>
             <div class="alert alert-success"><?= htmlspecialchars($flashSuccess) ?></div>
         <?php endif; ?>
@@ -374,28 +380,58 @@ if (!empty($user['codigo_referido'])) {
         <!-- KPIs -->
         <section class="stats-grid">
             <div class="stat-card">
-                <div class="stat-label">Total Postulantes</div>
-                <div class="stat-value"><?= (int) ($stats['total'] ?? 0) ?></div>
+                <div class="stat-icon" style="background:#eef4ff; color:#1155f0;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </div>
+                <div>
+                    <div class="stat-label">Total</div>
+                    <div class="stat-value"><?= (int) ($stats['total'] ?? 0) ?></div>
+                </div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Pendiente de revisión</div>
-                <div class="stat-value" style="color:#b45309;"><?= (int) ($stats['pendientes'] ?? 0) ?></div>
+                <div class="stat-icon" style="background:#fef3c7; color:#b45309;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </div>
+                <div>
+                    <div class="stat-label">Pendientes</div>
+                    <div class="stat-value" style="color:#b45309;"><?= (int) ($stats['pendientes'] ?? 0) ?></div>
+                </div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">En proceso</div>
-                <div class="stat-value" style="color:#1d4ed8;"><?= (int) ($stats['en_proceso'] ?? 0) ?></div>
+                <div class="stat-icon" style="background:#dbeafe; color:#1d4ed8;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                </div>
+                <div>
+                    <div class="stat-label">En proceso</div>
+                    <div class="stat-value" style="color:#1d4ed8;"><?= (int) ($stats['en_proceso'] ?? 0) ?></div>
+                </div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Observados</div>
-                <div class="stat-value" style="color:#c2410c;"><?= (int) ($stats['observados'] ?? 0) ?></div>
+                <div class="stat-icon" style="background:#ffedd5; color:#c2410c;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                </div>
+                <div>
+                    <div class="stat-label">Observados</div>
+                    <div class="stat-value" style="color:#c2410c;"><?= (int) ($stats['observados'] ?? 0) ?></div>
+                </div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Evaluación completa</div>
-                <div class="stat-value" style="color:#3730a3;"><?= (int) ($stats['eval_completa'] ?? 0) ?></div>
+                <div class="stat-icon" style="background:#e0e7ff; color:#3730a3;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                </div>
+                <div>
+                    <div class="stat-label">Eval. completa</div>
+                    <div class="stat-value" style="color:#3730a3;"><?= (int) ($stats['eval_completa'] ?? 0) ?></div>
+                </div>
             </div>
             <div class="stat-card">
-                <div class="stat-label">Aprobados</div>
-                <div class="stat-value" style="color:#15803d;"><?= (int) ($stats['aprobados'] ?? 0) ?></div>
+                <div class="stat-icon" style="background:#dcfce7; color:#15803d;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                </div>
+                <div>
+                    <div class="stat-label">Aprobados</div>
+                    <div class="stat-value" style="color:#15803d;"><?= (int) ($stats['aprobados'] ?? 0) ?></div>
+                </div>
             </div>
         </section>
 
@@ -454,23 +490,21 @@ if (!empty($user['codigo_referido'])) {
                 <table>
                     <thead>
                         <tr>
-                            <th>Código</th>
                             <th>Postulante</th>
-                            <th>Nivel / Grado</th>
-                            <th>Padre / Apoderado</th>
+                            <th>Grado</th>
+                            <th>Apoderado</th>
                             <?php if (!isAsesora($user)): ?>
                                 <th>Asesora</th>
                             <?php endif; ?>
-                            <th>Agenda</th>
+                            <th>Agenda y Áreas</th>
                             <th>Estado</th>
-                            <th>Fecha</th>
                             <th style="text-align:center;">Acciones</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (count($postulaciones) === 0): ?>
                             <tr>
-                                <td colspan="<?= isAsesora($user) ? 8 : 9 ?>" style="text-align:center; padding:30px; color:var(--cs-text-muted);">
+                                <td colspan="<?= isAsesora($user) ? 6 : 7 ?>" style="text-align:center; padding:30px; color:var(--cs-text-muted);">
                                     No se encontraron postulaciones con los filtros actuales.
                                 </td>
                             </tr>
@@ -481,13 +515,14 @@ if (!empty($user['codigo_referido'])) {
                                 $flujoRow = getFlujoPorGrado($row['nivel_postulacion'], $row['grado_postulacion']);
                                 ?>
                                 <tr>
-                                    <td class="nowrap"><strong><?= htmlspecialchars($row['codigo_seguimiento']) ?></strong></td>
                                     <td>
                                         <strong><?= htmlspecialchars($row['postulante_nombres'] . ' ' . $row['postulante_apellidos']) ?></strong><br>
-                                        <small class="nowrap" style="color:var(--cs-text-muted);">Doc: <?= htmlspecialchars($row['postulante_num_doc']) ?></small>
+                                        <small class="nowrap" style="color:var(--cs-text-muted);">
+                                            <?= htmlspecialchars($row['codigo_seguimiento']) ?> · Doc: <?= htmlspecialchars($row['postulante_num_doc']) ?> · <?= date('d/m/Y', strtotime($row['created_at'])) ?>
+                                        </small>
                                     </td>
                                     <td class="nowrap">
-                                        <?= htmlspecialchars($row['nivel_postulacion'] . ' - ' . $row['grado_postulacion']) ?><br>
+                                        <?= htmlspecialchars($row['nivel_postulacion'] . ' · ' . $row['grado_postulacion']) ?><br>
                                         <small style="color:var(--cs-text-muted);">Año <?= (int) $row['anio_lectivo'] ?></small>
                                     </td>
                                     <td>
@@ -495,23 +530,21 @@ if (!empty($user['codigo_referido'])) {
                                         <small style="color:var(--cs-text-muted);"><?= htmlspecialchars($row['ppff_parentesco']) ?></small>
                                     </td>
                                     <?php if (!isAsesora($user)): ?>
-                                        <td class="nowrap"><?= htmlspecialchars($row['asesora_nombre'] ?? 'Sin asignar') ?></td>
+                                        <td><?= htmlspecialchars($row['asesora_nombre'] ?? 'Sin asignar') ?></td>
                                     <?php endif; ?>
-                                    <td class="nowrap" style="font-size:0.78rem; line-height:1.45;">
-                                        <strong>Visita:</strong> <?= htmlspecialchars(formatFechaHora($row['visita_guiada_fecha'] ?? null, $row['visita_guiada_hora'] ?? null)) ?><br>
-                                        <strong>Centria:</strong> <?= htmlspecialchars(formatFechaHora($row['entrevista_centria_fecha'] ?? null, $row['entrevista_centria_hora'] ?? null)) ?>
+                                    <td class="nowrap" style="font-size:0.77rem; line-height:1.45;">
+                                        <strong>Centria:</strong> <?= htmlspecialchars(formatFechaHora($row['entrevista_centria_fecha'] ?? null, $row['entrevista_centria_hora'] ?? null, $row['entrevista_centria_hora_fin'] ?? null)) ?>
                                         <?php if (!empty($row['centria_eval_id']) || ($row['entrevista_centria_estado'] ?? '') === 'realizada'): ?>
-                                            <span class="badge badge-approved" style="padding:1px 6px; font-size:0.68rem; margin-left:4px;">✓ Completada</span>
+                                            <span class="badge badge-approved" style="padding:1px 6px; font-size:0.67rem; margin-left:3px;">✓ Completada</span>
                                         <?php endif; ?>
                                         <?php if ($flujoRow['requiere_experiencia_examen']): ?>
-                                            <br><strong>Aula/Ex.:</strong> <?= htmlspecialchars(formatFechaHora($row['experiencia_examen_fecha'] ?? null, $row['experiencia_examen_hora'] ?? null)) ?>
+                                            <br><strong>Aula/Ex.:</strong> <?= htmlspecialchars(formatFechaHora($row['experiencia_examen_fecha'] ?? null, $row['experiencia_examen_hora'] ?? null, $row['experiencia_examen_hora_fin'] ?? null)) ?>
                                         <?php endif; ?>
                                         <?php if (!empty($row['cob_eval_id'])): ?>
-                                            <br><strong>Cobranzas:</strong> <span class="badge badge-eval-done" style="padding:1px 6px; font-size:0.68rem;">✓ <?= htmlspecialchars((string) $row['cob_recomendacion']) ?></span>
+                                            <br><strong>Cobranzas:</strong> <span class="badge badge-eval-done" style="padding:1px 6px; font-size:0.67rem;">✓ <?= htmlspecialchars((string) $row['cob_recomendacion']) ?></span>
                                         <?php endif; ?>
                                     </td>
                                     <td><span class="badge <?= htmlspecialchars($estadoMeta['class']) ?>"><?= htmlspecialchars($estadoMeta['label']) ?></span></td>
-                                    <td class="nowrap"><?= date('d/m/Y', strtotime($row['created_at'])) ?></td>
                                     <td style="text-align:center;">
                                         <div class="action-icons">
                                             <a href="postulacion_detalle.php?id=<?= (int) $row['id'] ?>" class="btn-icon-eye" title="Ver detalle completo" aria-label="Ver detalle completo">
@@ -533,14 +566,17 @@ if (!empty($user['codigo_referido'])) {
                                                 data-requiere-ee="<?= $flujoRow['requiere_experiencia_examen'] ? '1' : '0' ?>"
                                                 data-vg-fecha="<?= htmlspecialchars((string) ($row['visita_guiada_fecha'] ?? '')) ?>"
                                                 data-vg-hora="<?= htmlspecialchars(substr((string) ($row['visita_guiada_hora'] ?? ''), 0, 5)) ?>"
+                                                data-vg-hora-fin="<?= htmlspecialchars(substr((string) ($row['visita_guiada_hora_fin'] ?? ''), 0, 5)) ?>"
                                                 data-vg-estado="<?= htmlspecialchars((string) ($row['visita_guiada_estado'] ?? 'pendiente')) ?>"
                                                 data-vg-notas="<?= htmlspecialchars((string) ($row['visita_guiada_notas'] ?? '')) ?>"
                                                 data-ec-fecha="<?= htmlspecialchars((string) ($row['entrevista_centria_fecha'] ?? '')) ?>"
                                                 data-ec-hora="<?= htmlspecialchars(substr((string) ($row['entrevista_centria_hora'] ?? ''), 0, 5)) ?>"
+                                                data-ec-hora-fin="<?= htmlspecialchars(substr((string) ($row['entrevista_centria_hora_fin'] ?? ''), 0, 5)) ?>"
                                                 data-ec-estado="<?= htmlspecialchars((string) ($row['entrevista_centria_estado'] ?? 'pendiente')) ?>"
                                                 data-ec-notas="<?= htmlspecialchars((string) ($row['entrevista_centria_notas'] ?? '')) ?>"
                                                 data-ee-fecha="<?= htmlspecialchars((string) ($row['experiencia_examen_fecha'] ?? '')) ?>"
                                                 data-ee-hora="<?= htmlspecialchars(substr((string) ($row['experiencia_examen_hora'] ?? ''), 0, 5)) ?>"
+                                                data-ee-hora-fin="<?= htmlspecialchars(substr((string) ($row['experiencia_examen_hora_fin'] ?? ''), 0, 5)) ?>"
                                                 data-ee-estado="<?= htmlspecialchars((string) ($row['experiencia_examen_estado'] ?? 'pendiente')) ?>"
                                                 data-ee-notas="<?= htmlspecialchars((string) ($row['experiencia_examen_notas'] ?? '')) ?>"
                                             >
@@ -593,7 +629,7 @@ if (!empty($user['codigo_referido'])) {
     <div class="modal-backdrop" id="scheduleModal" aria-hidden="true">
         <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="scheduleModalTitle">
             <div class="modal-header">
-                <h3 id="scheduleModalTitle">Agendar Visita y Evaluación</h3>
+                <h3 id="scheduleModalTitle">Agendar Entrevista y Evaluación</h3>
                 <button type="button" class="modal-close" data-close-schedule aria-label="Cerrar">&times;</button>
             </div>
             <form method="POST" action="panel.php" id="scheduleForm">
@@ -603,54 +639,32 @@ if (!empty($user['codigo_referido'])) {
                     <input type="hidden" name="postulacion_id" id="modalPostulacionId" value="">
 
                     <div class="schedule-flow-banner" id="modalFlowBanner"></div>
+                    <div class="alert alert-error" id="scheduleModalAlert" style="display:none;"></div>
 
-                    <div class="schedule-steps-grid">
-                        <!-- Día 1: Visita Guiada -->
+                    <!-- Pestañas para separar Entrevista Centria de Experiencia en aula -->
+                    <div class="modal-tabs" id="scheduleModalTabs">
+                        <button type="button" class="modal-tab-btn active" data-tab-target="tabCentria">
+                            <span class="step-num">Día 1</span> <span id="tabCentriaLabel">Entrevista (Centria)</span>
+                        </button>
+                        <button type="button" class="modal-tab-btn" id="tabEeBtn" data-tab-target="tabEe">
+                            <span class="step-num" style="background:var(--cs-teal);">Día 2</span> Experiencia en aula y examen
+                        </button>
+                    </div>
+
+                    <?php $slotsInicio = getMediaHoraSlots('08:00', '17:30'); $slotsFin = getMediaHoraSlots('08:30', '18:00'); ?>
+
+                    <!-- TAB 1: Entrevista Centria -->
+                    <div class="modal-tab-panel active" id="tabCentria">
                         <div class="schedule-step-card">
                             <div class="schedule-step-head">
-                                <span class="schedule-step-title"><span class="step-num">Día 1</span> Visita Guiada con PPFF</span>
+                                <span class="schedule-step-title"><span class="step-num">Día 1</span> <span id="modalEntrevistaTitle">Entrevista (Centria)</span></span>
                             </div>
                             <div class="schedule-fields">
                                 <div>
-                                    <label for="m_vg_fecha">Día</label>
-                                    <input type="date" id="m_vg_fecha" name="visita_guiada_fecha" class="form-control">
-                                </div>
-                                <div>
-                                    <label for="m_vg_hora">Hora</label>
-                                    <input type="time" id="m_vg_hora" name="visita_guiada_hora" class="form-control">
-                                </div>
-                                <div class="full">
-                                    <label for="m_vg_estado">Estado</label>
-                                    <select id="m_vg_estado" name="visita_guiada_estado" class="form-control">
-                                        <option value="pendiente">Pendiente de agendar</option>
-                                        <option value="programada">Programada</option>
-                                        <option value="realizada">Realizada</option>
-                                        <option value="reprogramada">Reprogramada</option>
-                                        <option value="no_asistio">No asistió</option>
-                                    </select>
-                                </div>
-                                <div class="full">
-                                    <label for="m_vg_notas">Observaciones</label>
-                                    <input type="text" id="m_vg_notas" name="visita_guiada_notas" class="form-control" placeholder="Ej. Confirmado por WhatsApp">
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Día 2: Entrevista Centria -->
-                        <div class="schedule-step-card">
-                            <div class="schedule-step-head">
-                                <span class="schedule-step-title"><span class="step-num">Día 2</span> <span id="modalEntrevistaTitle">Entrevista (Centria)</span></span>
-                            </div>
-                            <div class="schedule-fields">
-                                <div>
-                                    <label for="m_ec_fecha">Día</label>
+                                    <label for="m_ec_fecha">Día de entrevista Centria</label>
                                     <input type="date" id="m_ec_fecha" name="entrevista_centria_fecha" class="form-control">
                                 </div>
                                 <div>
-                                    <label for="m_ec_hora">Hora</label>
-                                    <input type="time" id="m_ec_hora" name="entrevista_centria_hora" class="form-control">
-                                </div>
-                                <div class="full">
                                     <label for="m_ec_estado">Estado</label>
                                     <select id="m_ec_estado" name="entrevista_centria_estado" class="form-control">
                                         <option value="pendiente">Pendiente de agendar</option>
@@ -660,28 +674,55 @@ if (!empty($user['codigo_referido'])) {
                                         <option value="no_asistio">No asistió</option>
                                     </select>
                                 </div>
+                                <div>
+                                    <label for="m_ec_hora">Hora inicio</label>
+                                    <select id="m_ec_hora" name="entrevista_centria_hora" class="form-control">
+                                        <option value="">--</option>
+                                        <?php foreach ($slotsInicio as $sl): ?>
+                                            <option value="<?= $sl ?>"><?= $sl ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="m_ec_hora_fin">Hora fin</label>
+                                    <select id="m_ec_hora_fin" name="entrevista_centria_hora_fin" class="form-control">
+                                        <option value="">--</option>
+                                        <?php foreach ($slotsFin as $sl): ?>
+                                            <option value="<?= $sl ?>"><?= $sl ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
                                 <div class="full">
                                     <label for="m_ec_notas">Observaciones</label>
-                                    <input type="text" id="m_ec_notas" name="entrevista_centria_notas" class="form-control" placeholder="Ej. Link o psicóloga asignada">
+                                    <input type="text" id="m_ec_notas" name="entrevista_centria_notas" class="form-control" placeholder="Ej. Confirmado con la familia">
+                                </div>
+                            </div>
+
+                            <!-- Disponibilidad en vivo de Centria para el día elegido -->
+                            <div class="centria-slots-box" id="centriaSlotsBox">
+                                <div class="centria-slots-title">
+                                    <span>Disponibilidad de Centria (clic para elegir)</span>
+                                    <a href="centria_agenda.php" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem; color:var(--cs-blue); text-decoration:none;">Ver semana ↗</a>
+                                </div>
+                                <div id="centriaDaySlotsGrid" style="font-size:0.78rem; color:var(--cs-text-muted);">
+                                    Seleccione un día para ver los horarios disponibles de Centria.
                                 </div>
                             </div>
                         </div>
+                    </div>
 
-                        <!-- Día 2: Experiencia en aula y examen (2do a 11mo grado) -->
+                    <!-- TAB 2: Experiencia en aula y examen (2do a 11mo grado) -->
+                    <div class="modal-tab-panel" id="tabEe">
                         <div class="schedule-step-card" id="modalEeCard">
                             <div class="schedule-step-head">
-                                <span class="schedule-step-title"><span class="step-num">Día 2</span> Experiencia en aula y examen</span>
+                                <span class="schedule-step-title"><span class="step-num" style="background:var(--cs-teal);">Día 2</span> Experiencia en aula y examen de conocimientos</span>
                             </div>
                             <div class="schedule-fields">
                                 <div>
-                                    <label for="m_ee_fecha">Día</label>
+                                    <label for="m_ee_fecha">Día (otro día distinto a Centria)</label>
                                     <input type="date" id="m_ee_fecha" name="experiencia_examen_fecha" class="form-control">
                                 </div>
                                 <div>
-                                    <label for="m_ee_hora">Hora</label>
-                                    <input type="time" id="m_ee_hora" name="experiencia_examen_hora" class="form-control">
-                                </div>
-                                <div class="full">
                                     <label for="m_ee_estado">Estado</label>
                                     <select id="m_ee_estado" name="experiencia_examen_estado" class="form-control">
                                         <option value="pendiente">Pendiente de agendar</option>
@@ -689,6 +730,24 @@ if (!empty($user['codigo_referido'])) {
                                         <option value="realizada">Realizada</option>
                                         <option value="reprogramada">Reprogramada</option>
                                         <option value="no_asistio">No asistió</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="m_ee_hora">Hora inicio</label>
+                                    <select id="m_ee_hora" name="experiencia_examen_hora" class="form-control">
+                                        <option value="">--</option>
+                                        <?php foreach ($slotsInicio as $sl): ?>
+                                            <option value="<?= $sl ?>"><?= $sl ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="m_ee_hora_fin">Hora fin</label>
+                                    <select id="m_ee_hora_fin" name="experiencia_examen_hora_fin" class="form-control">
+                                        <option value="">--</option>
+                                        <?php foreach ($slotsFin as $sl): ?>
+                                            <option value="<?= $sl ?>"><?= $sl ?></option>
+                                        <?php endforeach; ?>
                                     </select>
                                 </div>
                                 <div class="full">
@@ -729,58 +788,142 @@ if (!empty($user['codigo_referido'])) {
         }
 
         const scheduleModal = document.getElementById('scheduleModal');
-        const vgFecha = document.getElementById('m_vg_fecha');
+        const scheduleForm = document.getElementById('scheduleForm');
+        const scheduleAlert = document.getElementById('scheduleModalAlert');
         const ecFecha = document.getElementById('m_ec_fecha');
+        const ecHora = document.getElementById('m_ec_hora');
+        const ecHoraFin = document.getElementById('m_ec_hora_fin');
         const eeFecha = document.getElementById('m_ee_fecha');
         const eeCard = document.getElementById('modalEeCard');
+        const tabEeBtn = document.getElementById('tabEeBtn');
+        const slotsGrid = document.getElementById('centriaDaySlotsGrid');
+        let currentPostulacionId = '';
+
+        function activateScheduleTab(targetId) {
+            document.querySelectorAll('#scheduleModalTabs .modal-tab-btn').forEach((b) => {
+                b.classList.toggle('active', b.dataset.tabTarget === targetId);
+            });
+            document.querySelectorAll('#scheduleModal .modal-tab-panel').forEach((p) => {
+                p.classList.toggle('active', p.id === targetId);
+            });
+        }
+
+        document.querySelectorAll('#scheduleModalTabs .modal-tab-btn').forEach((btn) => {
+            btn.addEventListener('click', () => activateScheduleTab(btn.dataset.tabTarget));
+        });
+
+        function showModalError(msg) {
+            scheduleAlert.textContent = msg;
+            scheduleAlert.style.display = 'block';
+        }
+
+        function clearModalError() {
+            scheduleAlert.textContent = '';
+            scheduleAlert.style.display = 'none';
+        }
 
         function syncMinEvalDate() {
-            if (!vgFecha.value) {
-                ecFecha.removeAttribute('min');
+            if (!ecFecha.value) {
                 eeFecha.removeAttribute('min');
                 return;
             }
-            const d = new Date(vgFecha.value + 'T00:00:00');
+            const d = new Date(ecFecha.value + 'T00:00:00');
             d.setDate(d.getDate() + 1);
-            const nextDay = d.toISOString().split('T')[0];
-            ecFecha.min = nextDay;
-            eeFecha.min = nextDay;
+            eeFecha.min = d.toISOString().split('T')[0];
         }
 
-        vgFecha.addEventListener('change', syncMinEvalDate);
-        ecFecha.addEventListener('change', () => {
-            if (ecFecha.value && !eeFecha.value) {
-                eeFecha.value = ecFecha.value;
+        function add30Min(hhmm) {
+            const [h, m] = hhmm.split(':').map(Number);
+            const tot = h * 60 + m + 30;
+            return `${String(Math.floor(tot / 60)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
+        }
+
+        async function loadCentriaDayAvailability(fechaStr) {
+            clearModalError();
+            if (!fechaStr) {
+                slotsGrid.innerHTML = '<span style="color:var(--cs-text-muted);">Seleccione un día para ver los horarios disponibles de Centria.</span>';
+                return;
             }
+            slotsGrid.innerHTML = '<span style="color:var(--cs-text-muted);">Consultando disponibilidad de Centria...</span>';
+            try {
+                const res = await fetch(`api_centria_disponibilidad.php?fecha=${encodeURIComponent(fechaStr)}&ignore_id=${encodeURIComponent(currentPostulacionId)}`);
+                const data = await res.json();
+                if (!data.ok || !Array.isArray(data.slots)) {
+                    slotsGrid.innerHTML = '<span style="color:var(--cs-danger);">No se pudo cargar la disponibilidad.</span>';
+                    return;
+                }
+
+                const wrap = document.createElement('div');
+                wrap.className = 'slot-pills-grid';
+                data.slots.forEach((s) => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `slot-pill-btn is-${s.status}`;
+                    if (s.available && ecHora.value === s.hora) {
+                        btn.classList.add('is-selected');
+                    }
+                    if (s.status === 'disponible') {
+                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">${s.libres} libre(s)</span>`;
+                        if (!IS_READONLY_JEFA) {
+                            btn.addEventListener('click', () => {
+                                ecHora.value = s.hora;
+                                ecHoraFin.value = s.hora_fin;
+                                wrap.querySelectorAll('.slot-pill-btn').forEach((b) => b.classList.remove('is-selected'));
+                                btn.classList.add('is-selected');
+                                clearModalError();
+                            });
+                        }
+                    } else if (s.status === 'copado') {
+                        btn.disabled = true;
+                        btn.title = s.reason;
+                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">Copado</span>`;
+                    } else {
+                        btn.disabled = true;
+                        btn.title = s.reason;
+                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">Bloqueado</span>`;
+                    }
+                    wrap.appendChild(btn);
+                });
+                slotsGrid.innerHTML = '';
+                slotsGrid.appendChild(wrap);
+            } catch {
+                slotsGrid.innerHTML = '<span style="color:var(--cs-danger);">Error al consultar disponibilidad.</span>';
+            }
+        }
+
+        ecFecha.addEventListener('change', () => {
+            syncMinEvalDate();
+            loadCentriaDayAvailability(ecFecha.value);
         });
 
         document.querySelectorAll('.btn-icon-calendar').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const d = btn.dataset;
+                currentPostulacionId = d.id;
                 document.getElementById('modalPostulacionId').value = d.id;
                 document.getElementById('scheduleModalTitle').textContent = `Agenda: ${d.postulante}`;
                 document.getElementById('modalEntrevistaTitle').textContent = `${d.tipoEntrevista} (Centria)`;
 
                 const requiereEe = d.requiereEe === '1';
+                tabEeBtn.style.display = requiereEe ? 'inline-flex' : 'none';
                 eeCard.style.display = requiereEe ? 'block' : 'none';
+                document.getElementById('tabCentriaLabel').textContent = `${d.tipoEntrevista} (Centria)`;
+                activateScheduleTab('tabCentria');
 
                 document.getElementById('modalFlowBanner').innerHTML =
-                    `<strong>Día 1:</strong> Visita Guiada &nbsp;|&nbsp; <strong>Día 2 (otro día):</strong> ${d.tipoEntrevista} (Centria)` +
-                    (requiereEe ? ' + Experiencia en aula y examen de conocimientos' : '') +
+                    `<strong>Día 1:</strong> ${d.tipoEntrevista} (Centria)` +
+                    (requiereEe ? ' &nbsp;|&nbsp; <strong>Día 2 (otro día):</strong> Experiencia en aula y examen de conocimientos' : '') +
                     `<br><small style="font-weight:500;">${d.grado} (${d.rango})</small>`;
 
-                vgFecha.value = d.vgFecha || '';
-                document.getElementById('m_vg_hora').value = d.vgHora || '';
-                document.getElementById('m_vg_estado').value = d.vgEstado || 'pendiente';
-                document.getElementById('m_vg_notas').value = d.vgNotas || '';
-
                 ecFecha.value = d.ecFecha || '';
-                document.getElementById('m_ec_hora').value = d.ecHora || '';
+                ecHora.value = d.ecHora || '';
+                ecHoraFin.value = d.ecHoraFin || '';
                 document.getElementById('m_ec_estado').value = d.ecEstado || 'pendiente';
                 document.getElementById('m_ec_notas').value = d.ecNotas || '';
 
                 eeFecha.value = d.eeFecha || '';
                 document.getElementById('m_ee_hora').value = d.eeHora || '';
+                document.getElementById('m_ee_hora_fin').value = d.eeHoraFin || '';
                 document.getElementById('m_ee_estado').value = d.eeEstado || 'pendiente';
                 document.getElementById('m_ee_notas').value = d.eeNotas || '';
 
@@ -791,8 +934,48 @@ if (!empty($user['codigo_referido'])) {
                 }
 
                 syncMinEvalDate();
+                loadCentriaDayAvailability(ecFecha.value);
                 scheduleModal.classList.add('open');
             });
+        });
+
+        // Validar antes de enviar para NO cerrar el modal si el horario está ocupado
+        let scheduleValidatedSubmit = false;
+        scheduleForm.addEventListener('submit', async (e) => {
+            if (scheduleValidatedSubmit) return;
+            e.preventDefault();
+            clearModalError();
+
+            if (eeCard.style.display !== 'none' && ecFecha.value && eeFecha.value && eeFecha.value <= ecFecha.value) {
+                showModalError('La experiencia en aula y examen debe agendarse en un día posterior y distinto a la Entrevista con Centria.');
+                return;
+            }
+
+            if (ecFecha.value && ecHora.value) {
+                const finVal = ecHoraFin.value || add30Min(ecHora.value);
+                if (finVal <= ecHora.value) {
+                    showModalError('La hora de fin debe ser posterior a la hora de inicio.');
+                    return;
+                }
+                try {
+                    const url = `api_centria_disponibilidad.php?fecha=${encodeURIComponent(ecFecha.value)}&hora=${encodeURIComponent(ecHora.value)}&hora_fin=${encodeURIComponent(finVal)}&ignore_id=${encodeURIComponent(currentPostulacionId)}`;
+                    const res = await fetch(url);
+                    const data = await res.json();
+                    if (data.range_check && !data.range_check.available) {
+                        showModalError(data.range_check.reason + ' Por favor elija un horario verde disponible.');
+                        loadCentriaDayAvailability(ecFecha.value);
+                        return;
+                    }
+                } catch {
+                    // Continuar con validación del servidor si falló red
+                }
+            }
+
+            scheduleValidatedSubmit = true;
+            if (typeof window.showSystemLoader === 'function') {
+                window.showSystemLoader('Guardando agenda...', 'Actualizando citas, estado automático y recordatorios.');
+            }
+            scheduleForm.submit();
         });
 
         document.querySelectorAll('[data-close-schedule]').forEach((btn) => {
@@ -803,6 +986,22 @@ if (!empty($user['codigo_referido'])) {
             if (e.target === scheduleModal) {
                 scheduleModal.classList.remove('open');
             }
+        });
+
+        // Auto-sugerir +30 min en hora fin al elegir hora inicio
+        [
+            ['m_ec_hora', 'm_ec_hora_fin'],
+            ['m_ee_hora', 'm_ee_hora_fin'],
+        ].forEach(([iniId, finId]) => {
+            const iniEl = document.getElementById(iniId);
+            const finEl = document.getElementById(finId);
+            if (!iniEl || !finEl) return;
+            iniEl.addEventListener('change', () => {
+                if (!iniEl.value) return;
+                if (!finEl.value || finEl.value <= iniEl.value) {
+                    finEl.value = add30Min(iniEl.value);
+                }
+            });
         });
     </script>
 </body>

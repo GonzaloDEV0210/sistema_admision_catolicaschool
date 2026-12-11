@@ -5,7 +5,7 @@ require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/drive_client.php';
 require_once __DIR__ . '/includes/pdf_generator.php';
 
-$user = requireRole(['centria', 'super_admin']);
+$user = requireRole(['centria', 'psicologo_centria', 'super_admin']);
 $activePage = 'centria';
 $pdo = getDbConnection();
 
@@ -28,8 +28,19 @@ $stmtEv = $pdo->prepare('SELECT * FROM centria_evaluaciones WHERE postulacion_id
 $stmtEv->execute([':pid' => $id]);
 $evaluacion = $stmtEv->fetch() ?: [];
 
+$asignadoAMi = (int) ($postulacion['centria_psicologo_id'] ?? 0) === (int) $user['id'];
+if (isPsicologoCentria($user) && !$asignadoAMi) {
+    http_response_code(403);
+    exit('Este postulante no está asignado a su agenda.');
+}
+
 $yaGenerado = !empty($evaluacion['id']) && !empty($evaluacion['generado_at']);
-$bloqueadoEdicion = $yaGenerado && !isSuperAdmin($user);
+$noAsignadoANicole = isCentria($user) && !$asignadoAMi;
+if ($noAsignadoANicole && !$yaGenerado) {
+    http_response_code(403);
+    exit('Para llenar esta ficha debe asignarse el postulante a usted misma en Entrevistas Centria.');
+}
+$bloqueadoEdicion = ($yaGenerado || $noAsignadoANicole) && !isSuperAdmin($user);
 
 $flashSuccess = '';
 $flashError   = '';
@@ -206,7 +217,7 @@ $flujo = getFlujoPorGrado($postulacion['nivel_postulacion'], $postulacion['grado
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/panel.css">
+    <link rel="stylesheet" href="assets/css/panel.css?v=3">
 </head>
 <body>
     <?php require __DIR__ . '/includes/navbar.php'; ?>
