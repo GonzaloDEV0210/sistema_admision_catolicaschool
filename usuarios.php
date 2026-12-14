@@ -17,53 +17,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = (string) ($_POST['action'] ?? '');
 
+        $allowedRoles = [
+            'asesora', 'jefa', 'centria', 'psicologo_centria', 'cobranzas',
+            'director_pedagogico', 'coord_inicial', 'coord_primaria', 'coord_secundaria',
+            'pedagogico', 'super_admin'
+        ];
+
         if ($action === 'create_user') {
             $nombre   = trim((string) ($_POST['nombre_completo'] ?? ''));
+            $username = strtolower(trim((string) ($_POST['username'] ?? '')));
             $email    = trim((string) ($_POST['email'] ?? ''));
             $password = (string) ($_POST['password'] ?? '');
             $rol      = (string) ($_POST['rol'] ?? 'asesora');
             $ref      = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', trim((string) ($_POST['codigo_referido'] ?? ''))));
 
-            if ($nombre === '' || $email === '' || $password === '') {
-                $flashError = 'Complete nombre, correo y contraseña.';
-            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $flashError = 'Ingrese un correo electrónico válido.';
-            } elseif (!in_array($rol, ['asesora', 'jefa', 'centria', 'psicologo_centria', 'cobranzas', 'super_admin'], true)) {
+            if ($nombre === '' || $username === '' || $password === '') {
+                $flashError = 'Complete nombre, usuario y contraseña.';
+            } elseif (!preg_match('/^[a-z0-9._-]{3,80}$/', $username)) {
+                $flashError = 'El usuario debe tener entre 3 y 80 caracteres (letras, números, punto, guion o guion bajo, sin espacios).';
+            } elseif ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $flashError = 'Si ingresa un correo electrónico, debe tener un formato válido.';
+            } elseif (!in_array($rol, $allowedRoles, true)) {
                 $flashError = 'Rol inválido.';
             } elseif ($rol === 'asesora' && $ref === '') {
                 $flashError = 'Las asesoras deben tener un código de referido (ej. JPEREZ) para su enlace.';
             } else {
                 try {
                     $stmtIns = $pdo->prepare(
-                        'INSERT INTO usuarios (nombre_completo, email, password_hash, password_encrypted, rol, codigo_referido, activo)
-                         VALUES (:nombre, :email, :hash, :enc, :rol, :ref, 1)'
+                        'INSERT INTO usuarios (nombre_completo, username, email, password_hash, password_encrypted, rol, codigo_referido, activo)
+                         VALUES (:nombre, :username, :email, :hash, :enc, :rol, :ref, 1)'
                     );
                     $stmtIns->execute([
-                        ':nombre' => $nombre,
-                        ':email'  => $email,
-                        ':hash'   => password_hash($password, PASSWORD_BCRYPT),
-                        ':enc'    => encryptVisiblePassword($password),
-                        ':rol'    => $rol,
-                        ':ref'    => $rol === 'asesora' ? $ref : null,
+                        ':nombre'   => $nombre,
+                        ':username' => $username,
+                        ':email'    => $email !== '' ? $email : null,
+                        ':hash'     => password_hash($password, PASSWORD_BCRYPT),
+                        ':enc'      => encryptVisiblePassword($password),
+                        ':rol'      => $rol,
+                        ':ref'      => $rol === 'asesora' ? $ref : null,
                     ]);
-                    $flashSuccess = "Usuario creado correctamente. Contraseña asignada: {$password}";
+                    $flashSuccess = "Usuario {$username} creado correctamente. Contraseña asignada: {$password}";
                 } catch (PDOException $e) {
-                    $flashError = 'No se pudo crear el usuario (verifique que el correo o código no estén repetidos).';
+                    $flashError = 'No se pudo crear el usuario (verifique que el usuario, correo o código no estén repetidos).';
                 }
             }
         } elseif ($action === 'edit_user') {
             $targetId = (int) ($_POST['target_id'] ?? 0);
             $nombre   = trim((string) ($_POST['nombre_completo'] ?? ''));
+            $username = strtolower(trim((string) ($_POST['username'] ?? '')));
             $email    = trim((string) ($_POST['email'] ?? ''));
             $rol      = (string) ($_POST['rol'] ?? 'asesora');
             $ref      = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', trim((string) ($_POST['codigo_referido'] ?? ''))));
             $newPass  = (string) ($_POST['new_password'] ?? '');
 
-            if ($targetId <= 0 || $nombre === '' || $email === '') {
-                $flashError = 'Complete nombre y correo del usuario.';
-            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $flashError = 'Ingrese un correo electrónico válido.';
-            } elseif (!in_array($rol, ['asesora', 'jefa', 'centria', 'psicologo_centria', 'cobranzas', 'super_admin'], true)) {
+            if ($targetId <= 0 || $nombre === '' || $username === '') {
+                $flashError = 'Complete nombre y usuario.';
+            } elseif (!preg_match('/^[a-z0-9._-]{3,80}$/', $username)) {
+                $flashError = 'El usuario debe tener entre 3 y 80 caracteres (letras, números, punto, guion o guion bajo, sin espacios).';
+            } elseif ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $flashError = 'Si ingresa un correo electrónico, debe tener un formato válido.';
+            } elseif (!in_array($rol, $allowedRoles, true)) {
                 $flashError = 'Rol inválido.';
             } elseif ($targetId === (int) $user['id'] && $rol !== 'super_admin') {
                 $flashError = 'No puede cambiar su propio rol de Super Administrador.';
@@ -71,47 +84,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $flashError = 'Las asesoras deben tener un código de referido para su enlace.';
             } else {
                 try {
+                    $emailVal = $email !== '' ? $email : null;
                     if ($newPass !== '') {
                         $stmtUpd = $pdo->prepare(
                             'UPDATE usuarios
-                             SET nombre_completo = :nombre, email = :email, rol = :rol, codigo_referido = :ref,
+                             SET nombre_completo = :nombre, username = :username, email = :email, rol = :rol, codigo_referido = :ref,
                                  password_hash = :hash, password_encrypted = :enc
                              WHERE id = :id'
                         );
                         $stmtUpd->execute([
-                            ':nombre' => $nombre,
-                            ':email'  => $email,
-                            ':rol'    => $rol,
-                            ':ref'    => $rol === 'asesora' ? $ref : null,
-                            ':hash'   => password_hash($newPass, PASSWORD_BCRYPT),
-                            ':enc'    => encryptVisiblePassword($newPass),
-                            ':id'     => $targetId,
+                            ':nombre'   => $nombre,
+                            ':username' => $username,
+                            ':email'    => $emailVal,
+                            ':rol'      => $rol,
+                            ':ref'      => $rol === 'asesora' ? $ref : null,
+                            ':hash'     => password_hash($newPass, PASSWORD_BCRYPT),
+                            ':enc'      => encryptVisiblePassword($newPass),
+                            ':id'       => $targetId,
                         ]);
                         $flashSuccess = "Usuario actualizado. Nueva contraseña: {$newPass}";
                     } else {
                         $stmtUpd = $pdo->prepare(
                             'UPDATE usuarios
-                             SET nombre_completo = :nombre, email = :email, rol = :rol, codigo_referido = :ref
+                             SET nombre_completo = :nombre, username = :username, email = :email, rol = :rol, codigo_referido = :ref
                              WHERE id = :id'
                         );
                         $stmtUpd->execute([
-                            ':nombre' => $nombre,
-                            ':email'  => $email,
-                            ':rol'    => $rol,
-                            ':ref'    => $rol === 'asesora' ? $ref : null,
-                            ':id'     => $targetId,
+                            ':nombre'   => $nombre,
+                            ':username' => $username,
+                            ':email'    => $emailVal,
+                            ':rol'      => $rol,
+                            ':ref'      => $rol === 'asesora' ? $ref : null,
+                            ':id'       => $targetId,
                         ]);
                         $flashSuccess = 'Datos del usuario actualizados correctamente.';
                     }
 
-                    // Si editó su propio nombre/correo, refrescar sesión
+                    // Si editó su propio nombre/usuario/correo, refrescar sesión
                     if ($targetId === (int) $user['id']) {
                         $_SESSION['usuario']['nombre_completo'] = $nombre;
-                        $_SESSION['usuario']['email'] = $email;
+                        $_SESSION['usuario']['username'] = $username;
+                        $_SESSION['usuario']['email'] = $emailVal;
                         $user = $_SESSION['usuario'];
                     }
                 } catch (PDOException $e) {
-                    $flashError = 'No se pudo actualizar (verifique que el correo o código no estén repetidos).';
+                    $flashError = 'No se pudo actualizar (verifique que el usuario, correo o código no estén repetidos).';
                 }
             }
         } elseif ($action === 'reset_password') {
@@ -147,9 +164,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $usuarios = $pdo->query(
-    'SELECT id, nombre_completo, email, password_encrypted, rol, codigo_referido, activo, created_at
+    'SELECT id, nombre_completo, username, email, password_encrypted, rol, codigo_referido, activo, created_at
      FROM usuarios
-     ORDER BY FIELD(rol, "super_admin", "jefa", "asesora"), nombre_completo ASC'
+     ORDER BY FIELD(rol, "super_admin", "jefa", "asesora", "centria", "psicologo_centria", "cobranzas", "director_pedagogico", "coord_inicial", "coord_primaria", "coord_secundaria", "pedagogico"), nombre_completo ASC'
 )->fetchAll();
 $baseUrl = getBaseUrl();
 ?>
@@ -190,8 +207,13 @@ $baseUrl = getBaseUrl();
                 </div>
 
                 <div class="filter-group">
-                    <label for="email">Correo electrónico</label>
-                    <input type="email" id="email" name="email" class="form-control" placeholder="lucia@catolicaschool.edu.pe" required>
+                    <label for="username">Usuario (para iniciar sesión) *</label>
+                    <input type="text" id="username" name="username" class="form-control" placeholder="Ej. lparedes o coord.primaria" required>
+                </div>
+
+                <div class="filter-group">
+                    <label for="email">Correo electrónico (opcional)</label>
+                    <input type="email" id="email" name="email" class="form-control" placeholder="lucia@catolicaschool.edu.pe">
                 </div>
 
                 <div class="filter-group" style="min-width:220px;">
@@ -212,6 +234,10 @@ $baseUrl = getBaseUrl();
                         <option value="centria">Gestora Centria</option>
                         <option value="psicologo_centria">Psicólogo Centria</option>
                         <option value="cobranzas">Cobranzas</option>
+                        <option value="director_pedagogico">Director Pedagógico (supervisión)</option>
+                        <option value="coord_inicial">Coord. Pedagógica Inicial</option>
+                        <option value="coord_primaria">Coord. Pedagógica Primaria</option>
+                        <option value="coord_secundaria">Coord. Pedagógica Secundaria</option>
                         <option value="super_admin">Super Administrador</option>
                     </select>
                 </div>
@@ -234,6 +260,7 @@ $baseUrl = getBaseUrl();
                     <thead>
                         <tr>
                             <th>Nombre</th>
+                            <th>Usuario</th>
                             <th>Rol</th>
                             <th>Estado</th>
                             <th style="text-align:center;">Acciones</th>
@@ -247,6 +274,7 @@ $baseUrl = getBaseUrl();
                             ?>
                             <tr>
                                 <td><strong><?= htmlspecialchars($u['nombre_completo']) ?></strong></td>
+                                <td><code><?= htmlspecialchars((string) ($u['username'] ?? '')) ?></code></td>
                                 <td>
                                     <span class="role-pill role-<?= htmlspecialchars($u['rol']) ?>">
                                         <?= htmlspecialchars(getRoleLabel($u['rol'])) ?>
@@ -265,7 +293,8 @@ $baseUrl = getBaseUrl();
                                             title="Ver detalle completo y contraseña"
                                             aria-label="Ver detalle del usuario"
                                             data-nombre="<?= htmlspecialchars($u['nombre_completo']) ?>"
-                                            data-email="<?= htmlspecialchars($u['email']) ?>"
+                                            data-username="<?= htmlspecialchars((string) ($u['username'] ?? '')) ?>"
+                                            data-email="<?= htmlspecialchars((string) ($u['email'] ?? '')) ?>"
                                             data-rol="<?= htmlspecialchars(getRoleLabel($u['rol'])) ?>"
                                             data-estado="<?= (int) $u['activo'] === 1 ? 'Activo' : 'Inactivo' ?>"
                                             data-link="<?= htmlspecialchars($userLink) ?>"
@@ -285,7 +314,8 @@ $baseUrl = getBaseUrl();
                                             aria-label="Editar usuario"
                                             data-id="<?= (int) $u['id'] ?>"
                                             data-nombre="<?= htmlspecialchars($u['nombre_completo']) ?>"
-                                            data-email="<?= htmlspecialchars($u['email']) ?>"
+                                            data-username="<?= htmlspecialchars((string) ($u['username'] ?? '')) ?>"
+                                            data-email="<?= htmlspecialchars((string) ($u['email'] ?? '')) ?>"
                                             data-rol="<?= htmlspecialchars($u['rol']) ?>"
                                             data-ref="<?= htmlspecialchars((string) ($u['codigo_referido'] ?? '')) ?>"
                                             data-is-self="<?= (int) $u['id'] === (int) $user['id'] ? '1' : '0' ?>"
@@ -304,7 +334,7 @@ $baseUrl = getBaseUrl();
                                             style="width:36px; height:36px; padding:0; justify-content:center;"
                                             data-id="<?= (int) $u['id'] ?>"
                                             data-nombre="<?= htmlspecialchars($u['nombre_completo']) ?>"
-                                            data-email="<?= htmlspecialchars($u['email']) ?>"
+                                            data-email="<?= htmlspecialchars((string) ($u['username'] ?? $u['email'] ?? '')) ?>"
                                         >
                                             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                                                 <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
@@ -348,7 +378,11 @@ $baseUrl = getBaseUrl();
                         <span>Rol / Estado</span>
                         <strong id="v_rol_estado">-</strong>
                     </div>
-                    <div class="info-item" style="grid-column:1 / -1;">
+                    <div class="info-item">
+                        <span>Usuario</span>
+                        <strong id="v_username">-</strong>
+                    </div>
+                    <div class="info-item">
                         <span>Correo electrónico</span>
                         <strong id="v_email">-</strong>
                     </div>
@@ -397,9 +431,15 @@ $baseUrl = getBaseUrl();
                         <input type="text" id="edit_nombre" name="nombre_completo" class="form-control" required>
                     </div>
 
-                    <div class="filter-group" style="margin-bottom:12px;">
-                        <label for="edit_email">Correo electrónico</label>
-                        <input type="email" id="edit_email" name="email" class="form-control" required>
+                    <div class="detail-grid" style="margin-bottom:12px;">
+                        <div class="filter-group">
+                            <label for="edit_username">Usuario *</label>
+                            <input type="text" id="edit_username" name="username" class="form-control" required>
+                        </div>
+                        <div class="filter-group">
+                            <label for="edit_email">Correo electrónico (opcional)</label>
+                            <input type="email" id="edit_email" name="email" class="form-control">
+                        </div>
                     </div>
 
                     <div class="detail-grid" style="margin-bottom:12px;">
@@ -411,6 +451,10 @@ $baseUrl = getBaseUrl();
                                 <option value="centria">Gestora Centria</option>
                                 <option value="psicologo_centria">Psicólogo Centria</option>
                                 <option value="cobranzas">Cobranzas</option>
+                                <option value="director_pedagogico">Director Pedagógico (supervisión)</option>
+                                <option value="coord_inicial">Coord. Pedagógica Inicial</option>
+                                <option value="coord_primaria">Coord. Pedagógica Primaria</option>
+                                <option value="coord_secundaria">Coord. Pedagógica Secundaria</option>
                                 <option value="super_admin">Super Administrador</option>
                             </select>
                         </div>
@@ -508,7 +552,8 @@ $baseUrl = getBaseUrl();
                 const d = btn.dataset;
                 document.getElementById('v_nombre').textContent = d.nombre;
                 document.getElementById('v_rol_estado').textContent = `${d.rol} · ${d.estado}`;
-                document.getElementById('v_email').textContent = d.email;
+                document.getElementById('v_username').textContent = d.username || '-';
+                document.getElementById('v_email').textContent = d.email || 'No registrado';
                 document.getElementById('v_fecha').textContent = d.fecha;
 
                 currentModalPass = d.pass || '';
@@ -579,7 +624,8 @@ $baseUrl = getBaseUrl();
                 const d = btn.dataset;
                 document.getElementById('edit_target_id').value = d.id;
                 document.getElementById('edit_nombre').value = d.nombre;
-                document.getElementById('edit_email').value = d.email;
+                document.getElementById('edit_username').value = d.username || '';
+                document.getElementById('edit_email').value = d.email || '';
                 editRolSelect.value = d.rol;
                 document.getElementById('edit_ref').value = d.ref || '';
                 document.getElementById('edit_new_password').value = '';

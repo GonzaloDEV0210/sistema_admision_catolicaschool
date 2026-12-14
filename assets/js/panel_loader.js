@@ -151,4 +151,149 @@ document.addEventListener('DOMContentLoaded', () => {
             setTimeout(() => toast.remove(), 320);
         }, 4500);
     }
+
+    // ================= NOTIFICACIONES Y RECORDATORIOS IN-APP =================
+    const notifDrawer = document.getElementById('notifDrawer');
+    const notifBackdrop = document.getElementById('notifDrawerBackdrop');
+    const notifBody = document.getElementById('notifDrawerBody');
+    const closeNotifBtn = document.getElementById('closeNotifDrawer');
+    const markAllReadBtn = document.getElementById('markAllReadBtn');
+    const notifBadges = document.querySelectorAll('[data-notif-count]');
+    let currentUnreadKeys = [];
+
+    function escNotif(s) {
+        return String(s || '').replace(/[&<>"']/g, (m) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[m]));
+    }
+
+    function renderNotifList(data) {
+        const unread = Number(data.unread_count || 0);
+        const items = Array.isArray(data.items) ? data.items : [];
+        currentUnreadKeys = items.filter((i) => !i.leida).map((i) => i.key);
+
+        notifBadges.forEach((b) => {
+            b.textContent = unread > 99 ? '99+' : String(unread);
+            b.style.display = unread > 0 ? 'inline-flex' : 'none';
+        });
+
+        if (markAllReadBtn) {
+            markAllReadBtn.style.display = unread > 0 ? 'inline-flex' : 'none';
+        }
+
+        if (items.length === 0) {
+            notifBody.innerHTML = '<div style="text-align:center; padding:32px 12px; color:#64748b; font-size:0.86rem;">No tienes recordatorios ni pendientes próximos.</div>';
+            return;
+        }
+
+        const unreadItems = items.filter((i) => !i.leida);
+        const readItems = items.filter((i) => i.leida);
+
+        const buildItemHtml = (it) => `
+            <div class="notif-item level-${escNotif(it.level)} ${it.leida ? 'is-read' : ''}" data-notif-key="${escNotif(it.key)}" data-notif-url="${escNotif(it.url)}" style="cursor:pointer;">
+                <div class="notif-item-top">
+                    <span class="notif-tag">${escNotif(it.tag)}</span>
+                    ${!it.leida
+                        ? `<button type="button" class="notif-mark-btn" data-mark-one="${escNotif(it.key)}">Marcar leída</button>`
+                        : `<span style="font-size:0.69rem;color:#64748b;font-weight:700;">✓ Leída</span>`}
+                </div>
+                <div class="notif-item-title">${escNotif(it.title)}</div>
+                <div class="notif-item-desc">${escNotif(it.desc)}</div>
+                ${it.leida && it.leida_at ? `<div class="notif-read-meta">Leída el ${escNotif(it.leida_at)}</div>` : ''}
+            </div>
+        `;
+
+        let html = '';
+        if (unreadItems.length > 0) {
+            html += `<div class="notif-section-title">Nuevas (${unreadItems.length})</div>`;
+            html += unreadItems.map(buildItemHtml).join('');
+        }
+        if (readItems.length > 0) {
+            html += `<div class="notif-section-title" style="margin-top:14px;">Leídas (${readItems.length})</div>`;
+            html += readItems.map(buildItemHtml).join('');
+        }
+
+        notifBody.innerHTML = html;
+
+        // Botón individual "Marcar leída"
+        notifBody.querySelectorAll('[data-mark-one]').forEach((btn) => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                await postNotifAction({ action: 'mark_read', notif_key: btn.dataset.markOne });
+            });
+        });
+
+        // Clic en la notificación -> marca como leída y navega
+        notifBody.querySelectorAll('.notif-item').forEach((card) => {
+            card.addEventListener('click', async () => {
+                const key = card.dataset.notifKey;
+                const url = card.dataset.notifUrl;
+                if (key && !card.classList.contains('is-read')) {
+                    await postNotifAction({ action: 'mark_read', notif_key: key }, false);
+                }
+                if (url) {
+                    window.location.href = url;
+                }
+            });
+        });
+    }
+
+    async function postNotifAction(payload, refresh = true) {
+        try {
+            const res = await fetch('api_notificaciones.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (refresh && data.ok) {
+                renderNotifList(data);
+            }
+        } catch {
+            // Silencioso
+        }
+    }
+
+    async function loadInAppNotifications() {
+        if (!notifDrawer || !notifBody) return;
+        try {
+            const res = await fetch('api_notificaciones.php');
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.ok) {
+                renderNotifList(data);
+            }
+        } catch {
+            // Silencioso si no hay conexión
+        }
+    }
+
+    if (notifDrawer) {
+        loadInAppNotifications();
+        setInterval(loadInAppNotifications, 120000); // Refresca cada 2 min
+
+        const closeDrawer = () => {
+            notifDrawer.classList.remove('open');
+            if (notifBackdrop) notifBackdrop.classList.remove('open');
+        };
+
+        document.querySelectorAll('[data-open-notif]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                loadInAppNotifications();
+                notifDrawer.classList.add('open');
+                if (notifBackdrop) notifBackdrop.classList.add('open');
+            });
+        });
+
+        if (markAllReadBtn) {
+            markAllReadBtn.addEventListener('click', async () => {
+                if (currentUnreadKeys.length === 0) return;
+                await postNotifAction({ action: 'mark_all_read', keys: currentUnreadKeys });
+            });
+        }
+
+        if (closeNotifBtn) closeNotifBtn.addEventListener('click', closeDrawer);
+        if (notifBackdrop) notifBackdrop.addEventListener('click', closeDrawer);
+    }
 });

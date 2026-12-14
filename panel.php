@@ -2,7 +2,6 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
-require_once __DIR__ . '/includes/mailer.php';
 
 $user = requireRole(['asesora', 'jefa', 'super_admin']);
 $activePage = 'panel';
@@ -63,8 +62,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
                     );
                 }
 
+                $pedCheck = ['available' => true];
+                if ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '') {
+                    $pedCheck = checkPedagogicoSlotAvailability(
+                        $pdo,
+                        (string) $targetPost['nivel_postulacion'],
+                        $eeFecha,
+                        $eeHora !== '' ? $eeHora : null,
+                        $eeHoraFin !== '' ? $eeHoraFin : null
+                    );
+                }
+
                 if (!$slotCheck['available']) {
                     $flashError = $slotCheck['reason'] . ' Elija otro horario disponible en Centria.';
+                } elseif (!$pedCheck['available']) {
+                    $flashError = $pedCheck['reason'] . ' Elija otro horario disponible en Agenda Pedagógica.';
                 } else {
                     if (!in_array($ecEstado, $validCitaEstados, true)) $ecEstado = 'pendiente';
                     if (!in_array($eeEstado, $validCitaEstados, true)) $eeEstado = 'pendiente';
@@ -114,35 +126,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
                         ':id'             => $postId,
                     ]);
 
-                    $recRes = procesarRecordatoriosProximos($pdo, $targetPost['asesora_id'] ? (int) $targetPost['asesora_id'] : null);
                     $estadoAutoLabel = getEstadoMeta($nuevoEstadoGeneral)['label'];
                     $flashSuccess = "Agenda guardada. Estado actualizado automáticamente a: {$estadoAutoLabel}.";
-                    if ($recRes['enviados'] > 0) {
-                        $flashSuccess .= " Se envió {$recRes['enviados']} recordatorio(s) al correo de la asesora.";
-                    }
                 }
             }
-        }
-    }
-}
-
-// Enviar recordatorios manualmente desde el botón del panel
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_reminders') {
-    if (!verifyCsrf($_POST['csrf_token'] ?? null)) {
-        $flashError = 'Token de seguridad inválido.';
-    } elseif (isJefa($user)) {
-        http_response_code(403);
-        exit('Acción no permitida para este perfil.');
-    } else {
-        $recRes = procesarRecordatoriosProximos($pdo, isAsesora($user) ? (int) $user['id'] : null);
-        if ($recRes['enviados'] > 0) {
-            $flashSuccess = "Se enviaron {$recRes['enviados']} recordatorio(s) por correo.";
-        } elseif ($recRes['pendientes_smtp'] > 0) {
-            $flashSuccess = "Se detectaron {$recRes['pendientes_smtp']} cita(s) próxima(s) listas para recordar (active SMTP en config/mail.php para envío real de correos).";
-        } elseif ($recRes['errores'] > 0) {
-            $flashError = "Hubo {$recRes['errores']} error(es) al enviar correos. Revise config/mail.php.";
-        } else {
-            $flashSuccess = 'No hay nuevos recordatorios pendientes de envío para los próximos días.';
         }
     }
 }
@@ -223,11 +210,14 @@ $sql = "SELECT
             ce.recomendacion_tipo AS centria_recomendacion,
             cobe.id AS cob_eval_id,
             cobe.recomendacion_tipo AS cob_recomendacion,
+            pede.id AS ped_eval_id,
+            pede.recomendacion_tipo AS ped_recomendacion,
             (SELECT COUNT(*) FROM postulacion_documentos d WHERE d.postulacion_id = p.id) AS total_docs
         FROM postulaciones p
         LEFT JOIN usuarios u ON u.id = p.asesora_id
         LEFT JOIN centria_evaluaciones ce ON ce.postulacion_id = p.id
         LEFT JOIN cobranzas_evaluaciones cobe ON cobe.postulacion_id = p.id
+        LEFT JOIN pedagogico_evaluaciones pede ON pede.postulacion_id = p.id
         {$whereSql}
         ORDER BY p.created_at DESC";
 
@@ -255,7 +245,7 @@ $stats = $stmtStats->fetch() ?: ['total' => 0, 'pendientes' => 0, 'en_proceso' =
 
 // Citas próximas (hoy hasta +2 días) para mostrar recordatorios en el panel
 $hoyDate = date('Y-m-d');
-$limDate = date('Y-m-d', strtotime('+' . (defined('REMINDER_DAYS_AHEAD') ? REMINDER_DAYS_AHEAD : 2) . ' days'));
+$limDate = date('Y-m-d', strtotime('+2 days'));
 $remWhere = isAsesora($user) ? 'AND p.asesora_id = :rem_asesora' : '';
 $stmtRem = $pdo->prepare(
     "SELECT p.id, p.codigo_seguimiento, p.postulante_nombres, p.postulante_apellidos,
@@ -350,27 +340,23 @@ if (!empty($user['codigo_referido'])) {
         <?php if (count($citasProximas) > 0): ?>
             <section class="reminders-banner">
                 <div class="reminders-head">
-                    <div>
-                        <strong style="font-size:0.96rem;">Recordatorios de Citas Próximas (hoy y próximos <?= (int) REMINDER_DAYS_AHEAD ?> días)</strong>
+                    <div class="reminders-title">
+                        <span>Recordatorios de Citas Próximas (próximos 2 días y en 2 horas)</span>
                     </div>
-                    <?php if (!isJefa($user)): ?>
-                        <form method="POST" action="panel.php" style="margin:0;">
-                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
-                            <input type="hidden" name="action" value="send_reminders">
-                            <button type="submit" class="btn-secondary" style="padding:7px 12px; font-size:0.8rem;">
-                                Enviar recordatorios por correo ahora
-                            </button>
-                        </form>
-                    <?php endif; ?>
                 </div>
                 <div class="reminders-list">
                     <?php foreach ($citasProximas as $cp): ?>
-                        <div class="reminder-pill-card">
+                        <?php
+                        $hEf = $cp['hora'] ?: '08:00:00';
+                        $diffSec = strtotime($cp['fecha'] . ' ' . $hEf) - time();
+                        $es2h = ($diffSec > 0 && $diffSec <= 7200);
+                        ?>
+                        <div class="reminder-pill-card" style="<?= $es2h ? 'background:#fef2f2;border-color:#fecaca;color:#991b1b;' : '' ?>">
+                            <span class="badge <?= $es2h ? 'badge-rejected' : 'badge-pending' ?>" style="margin-bottom:4px;">
+                                <?= $es2h ? 'EN MENOS DE 2 HORAS' : 'PRÓXIMOS 2 DÍAS' ?>
+                            </span><br>
                             <strong><?= htmlspecialchars($cp['tipo']) ?></strong> — <?= htmlspecialchars(formatFechaHora($cp['fecha'], $cp['hora'])) ?><br>
                             <?= htmlspecialchars($cp['row']['postulante_nombres'] . ' ' . $cp['row']['postulante_apellidos']) ?> (<?= htmlspecialchars($cp['row']['codigo_seguimiento']) ?>)
-                            <?php if (!empty($cp['row']['asesora_email'])): ?>
-                                <br><small>Asesora: <?= htmlspecialchars($cp['row']['asesora_email']) ?></small>
-                            <?php endif; ?>
                         </div>
                     <?php endforeach; ?>
                 </div>
@@ -451,6 +437,7 @@ if (!empty($user['codigo_referido'])) {
                         <option value="en_proceso" <?= $filtroEstado === 'en_proceso' ? 'selected' : '' ?>>En proceso</option>
                         <option value="observado" <?= $filtroEstado === 'observado' ? 'selected' : '' ?>>Observado</option>
                         <option value="evaluacion_completa" <?= $filtroEstado === 'evaluacion_completa' ? 'selected' : '' ?>>Evaluación completa</option>
+                        <option value="comite_admision" <?= $filtroEstado === 'comite_admision' ? 'selected' : '' ?>>En Comité de Admisión</option>
                         <option value="aprobado" <?= $filtroEstado === 'aprobado' ? 'selected' : '' ?>>Aprobado</option>
                         <option value="rechazado" <?= $filtroEstado === 'rechazado' ? 'selected' : '' ?>>Rechazado</option>
                     </select>
@@ -539,6 +526,9 @@ if (!empty($user['codigo_referido'])) {
                                         <?php endif; ?>
                                         <?php if ($flujoRow['requiere_experiencia_examen']): ?>
                                             <br><strong>Aula/Ex.:</strong> <?= htmlspecialchars(formatFechaHora($row['experiencia_examen_fecha'] ?? null, $row['experiencia_examen_hora'] ?? null, $row['experiencia_examen_hora_fin'] ?? null)) ?>
+                                            <?php if (!empty($row['ped_eval_id'])): ?>
+                                                <span class="badge badge-approved" style="padding:1px 6px; font-size:0.67rem; margin-left:3px;">✓ <?= htmlspecialchars((string) $row['ped_recomendacion']) ?></span>
+                                            <?php endif; ?>
                                         <?php endif; ?>
                                         <?php if (!empty($row['cob_eval_id'])): ?>
                                             <br><strong>Cobranzas:</strong> <span class="badge badge-eval-done" style="padding:1px 6px; font-size:0.67rem;">✓ <?= htmlspecialchars((string) $row['cob_recomendacion']) ?></span>
@@ -611,6 +601,14 @@ if (!empty($user['codigo_referido'])) {
                                                         <polyline points="14 2 14 8 20 8"/>
                                                         <line x1="12" y1="18" x2="12" y2="12"/>
                                                         <polyline points="9 15 12 18 15 15"/>
+                                                    </svg>
+                                                </a>
+                                            <?php endif; ?>
+                                            <?php if (!empty($row['ped_eval_id'])): ?>
+                                                <a href="descargar_pedagogico_pdf.php?id=<?= (int) $row['id'] ?>" class="btn-icon-eye" style="background:#fef3c7; color:#92400e; border-color:#fde68a;" title="Descargar Informe PDF Pedagógico (<?= htmlspecialchars((string) $row['ped_recomendacion']) ?>)" aria-label="Descargar PDF Pedagógico">
+                                                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+                                                        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
                                                     </svg>
                                                 </a>
                                             <?php endif; ?>
@@ -702,7 +700,7 @@ if (!empty($user['codigo_referido'])) {
                             <div class="centria-slots-box" id="centriaSlotsBox">
                                 <div class="centria-slots-title">
                                     <span>Disponibilidad de Centria (clic para elegir)</span>
-                                    <a href="centria_agenda.php" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem; color:var(--cs-blue); text-decoration:none;">Ver semana ↗</a>
+                                    <a href="agenda_general.php" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem; color:var(--cs-blue); text-decoration:none;">Ver semana ↗</a>
                                 </div>
                                 <div id="centriaDaySlotsGrid" style="font-size:0.78rem; color:var(--cs-text-muted);">
                                     Seleccione un día para ver los horarios disponibles de Centria.
@@ -853,6 +851,19 @@ if (!empty($user['codigo_referido'])) {
                     return;
                 }
 
+                const frag = document.createDocumentFragment();
+                if (data.holiday) {
+                    const banner = document.createElement('div');
+                    if (data.holiday.liberado) {
+                        banner.className = 'holiday-banner-inline is-liberated';
+                        banner.textContent = `Feriado (${data.holiday.nombre}) — Día liberado por la gestora de Centria.`;
+                    } else {
+                        banner.className = 'holiday-banner-inline';
+                        banner.textContent = `Feriado: ${data.holiday.nombre} — Todo el día bloqueado automáticamente (solo Centria puede liberarlo).`;
+                    }
+                    frag.appendChild(banner);
+                }
+
                 const wrap = document.createElement('div');
                 wrap.className = 'slot-pills-grid';
                 data.slots.forEach((s) => {
@@ -877,6 +888,10 @@ if (!empty($user['codigo_referido'])) {
                         btn.disabled = true;
                         btn.title = s.reason;
                         btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">Copado</span>`;
+                    } else if (s.status === 'feriado') {
+                        btn.disabled = true;
+                        btn.title = s.reason;
+                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">Feriado</span>`;
                     } else {
                         btn.disabled = true;
                         btn.title = s.reason;
@@ -884,8 +899,9 @@ if (!empty($user['codigo_referido'])) {
                     }
                     wrap.appendChild(btn);
                 });
+                frag.appendChild(wrap);
                 slotsGrid.innerHTML = '';
-                slotsGrid.appendChild(wrap);
+                slotsGrid.appendChild(frag);
             } catch {
                 slotsGrid.innerHTML = '<span style="color:var(--cs-danger);">Error al consultar disponibilidad.</span>';
             }

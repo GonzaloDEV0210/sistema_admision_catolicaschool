@@ -1388,6 +1388,77 @@ tbody tr:hover td {
     border-left: 3px solid #15803d;
 }
 
+.gcal-event.ev-feriado {
+    background: #f3e8ff;
+    color: #6b21a8;
+    border-left: 3px solid #7c3aed;
+}
+
+.gcal-table th.is-holiday {
+    background: #faf5ff;
+    color: #6b21a8;
+}
+
+.gcal-table th.is-holiday.is-holiday-liberated {
+    background: #f0fdf4;
+    color: #166534;
+}
+
+.gcal-holiday-badge {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.66rem;
+    font-weight: 700;
+    background: #ede9fe;
+    color: #6b21a8;
+    line-height: 1.25;
+}
+
+.gcal-table th.is-holiday.is-holiday-liberated .gcal-holiday-badge {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.gcal-holiday-btn {
+    margin-top: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.66rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid #c4b5fd;
+    background: #ffffff;
+    color: #6b21a8;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+
+.gcal-holiday-btn:hover {
+    background: #7c3aed;
+    color: #ffffff;
+    border-color: #7c3aed;
+}
+
+.gcal-holiday-btn.is-relock {
+    border-color: #86efac;
+    color: #166534;
+}
+
+.gcal-holiday-btn.is-relock:hover {
+    background: #15803d;
+    color: #ffffff;
+    border-color: #15803d;
+}
+
+.gcal-slot-cell.is-holiday {
+    background: #fcfaff;
+    cursor: not-allowed;
+}
+
 .gcal-del-btn {
     background: transparent;
     border: none;
@@ -1475,4 +1546,227 @@ tbody tr:hover td {
     border-color: #fde68a;
     cursor: not-allowed;
     opacity: 0.82;
+}
+
+.slot-pill-btn.is-feriado {
+    background: #faf5ff;
+    color: #6b21a8;
+    border-color: #ddd6fe;
+    cursor: not-allowed;
+    opacity: 0.85;
+}
+
+.holiday-banner-inline {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 7px 10px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+    background: #f3e8ff;
+    color: #6b21a8;
+    border: 1px solid #ddd6fe;
+}
+
+.holiday-banner-inline.is-liberated {
+    background: #dcfce7;
+    color: #166534;
+    border-color: #bbf7d0;
+}
+
+/* ================= CAMPANA Y DRAWER DE NOTIFICACIONES ================= */
+.notif-bell-btn {
+    position: relative;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: var(--cs-bg);
+    border: 1px solid var(--cs-border);
+    color: var(--cs-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.notif-bell-btn:hover {
+    background: var(--cs-blue-soft);
+    border-color: rgba(17, 85, 240, 0.3);
+    color: var(--cs-blue-dark);
+}
+
+.notif-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #dc2626;
+    color: #ffffff;
+    font-size: 0.68rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #ffffff;
+}
+
+.notif-drawer-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(2px);
+    z-index: 1200;
+}
+
+.notif-drawer-backdrop.open {
+    display: block;
+}
+
+.notif-drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 380px;
+    max-width: 92vw;
+    background: #ffffff;
+    box-shadow: -12px 0 40px rgba(15, 23, 42, 0.18);
+    z-index: 1210;
+    display: flex;
+    flex-direction: column;
+    transform: translateX(100%);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.notif-drawer.open {
+    transform: translateX(0);
+}
+
+.notif-drawer-header {
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--cs-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.notif-drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 16px;
+}
+
+.notif-item {
+    display: block;
+    text-decoration: none;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--cs-border);
+    background: #f8fafc;
+    margin-bottom: 10px;
+    color: var(--cs-text);
+    transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.notif-item:hover {
+    background: #ffffff;
+    border-color: var(--cs-blue);
+    transform: translateY(-1px);
+}
+
+.notif-item.level-urgent {
+    background: #fef2f2;
+    border-color: #fecaca;
+}
+
+.notif-item.level-warning {
+    background: #fffbeb;
+    border-color: #fde68a;
+}
+
+.notif-tag {
+    display: inline-block;
+    font-size: 0.66rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+    margin-bottom: 5px;
+    letter-spacing: 0.04em;
+}
+
+.level-urgent .notif-tag  { background: #dc2626; color: #ffffff; }
+.level-warning .notif-tag { background: #f59e0b; color: #ffffff; }
+.level-info .notif-tag    { background: #1155f0; color: #ffffff; }
+
+.notif-item-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    margin-bottom: 2px;
+}
+
+.notif-item-desc {
+    font-size: 0.77rem;
+    color: var(--cs-text-muted);
+}
+
+.notif-section-title {
+    font-size: 0.71rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--cs-text-muted);
+    margin: 6px 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--cs-border);
+}
+
+.notif-item-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+}
+
+.notif-mark-btn {
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid #cbd5e1;
+    color: #334155;
+    border-radius: 7px;
+    padding: 2px 8px;
+    font-family: inherit;
+    font-size: 0.69rem;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.notif-mark-btn:hover {
+    background: #ffffff;
+    border-color: var(--cs-blue);
+    color: var(--cs-blue-dark);
+}
+
+.notif-item.is-read {
+    background: #f8fafc !important;
+    border-color: #e2e8f0 !important;
+    opacity: 0.74;
+}
+
+.notif-item.is-read .notif-tag {
+    background: #94a3b8 !important;
+    color: #ffffff !important;
+}
+
+.notif-read-meta {
+    margin-top: 5px;
+    font-size: 0.7rem;
+    color: #64748b;
+    font-weight: 600;
 }

@@ -34,9 +34,38 @@ function pdfWrapLines(string $text, int $maxChars = 88): array
             $lines[] = '';
             continue;
         }
-        $wrapped = wordwrap($p, $maxChars, "\n", true);
-        foreach (explode("\n", $wrapped) as $wl) {
-            $lines[] = $wl;
+
+        // Envoltura multibyte segura para UTF-8 (no corta tildes ni ñ a la mitad)
+        $words = preg_split('/\s+/u', $p) ?: [$p];
+        $line = '';
+        foreach ($words as $word) {
+            $wLen = mb_strlen($word, 'UTF-8');
+            if ($wLen > $maxChars) {
+                if ($line !== '') {
+                    $lines[] = $line;
+                    $line = '';
+                }
+                for ($offset = 0; $offset < $wLen; $offset += $maxChars) {
+                    $chunk = mb_substr($word, $offset, $maxChars, 'UTF-8');
+                    if (mb_strlen($chunk, 'UTF-8') === $maxChars) {
+                        $lines[] = $chunk;
+                    } else {
+                        $line = $chunk;
+                    }
+                }
+                continue;
+            }
+
+            $candidate = $line === '' ? $word : ($line . ' ' . $word);
+            if (mb_strlen($candidate, 'UTF-8') <= $maxChars) {
+                $line = $candidate;
+            } else {
+                $lines[] = $line;
+                $line = $word;
+            }
+        }
+        if ($line !== '') {
+            $lines[] = $line;
         }
     }
     return $lines;
@@ -180,29 +209,29 @@ function buildCentriaFichaPdf(array $p, array $ev, string $evaluadorNombre = 'Es
             'Padre / Madre / Apoderado:' => ($p['ppff_nombres'] ?? '') . ' ' . ($p['ppff_apellidos'] ?? '') . ' (' . ($p['ppff_parentesco'] ?? '') . ')',
             'Contacto:' => 'Celular: ' . ($p['ppff_celular'] ?? '') . '   |   Correo: ' . ($p['ppff_email'] ?? ''),
         ],
-        '2. PREGUNTAS PSICOLOGICAS Y EVALUACION FAMILIAR' => [
-            '1. Dinamica familiar y convivencia en el hogar:' => (string) ($ev['pregunta_dinamica_familiar'] ?? ''),
-            '2. Desarrollo socioemocional y adaptacion del postulante:' => (string) ($ev['pregunta_socioemocional'] ?? ''),
-            '3. Habitos de estudio, autonomia y rutinas diarias:' => (string) ($ev['pregunta_habitos_autonomia'] ?? ''),
-            '4. Expectativas de la familia respecto a Catolica School:' => (string) ($ev['pregunta_expectativas'] ?? ''),
+        '2. PREGUNTAS PSICOLÓGICAS Y EVALUACIÓN FAMILIAR' => [
+            '1. Dinámica familiar y convivencia en el hogar:' => (string) ($ev['pregunta_dinamica_familiar'] ?? ''),
+            '2. Desarrollo socioemocional y adaptación del postulante:' => (string) ($ev['pregunta_socioemocional'] ?? ''),
+            '3. Hábitos de estudio, autonomía y rutinas diarias:' => (string) ($ev['pregunta_habitos_autonomia'] ?? ''),
+            '4. Expectativas de la familia respecto a Católica School:' => (string) ($ev['pregunta_expectativas'] ?? ''),
             '5. Observaciones conductuales durante la entrevista:' => (string) (($ev['pregunta_observaciones'] ?? '') ?: 'Sin observaciones adicionales.'),
         ],
-        '3. RECOMENDACION FINAL DE CENTRIA' => [
-            'Resultado / Recomendacion:' => (string) ($ev['recomendacion_tipo'] ?? ''),
-            'Sustento y recomendacion detallada:' => (string) ($ev['recomendacion_detalle'] ?? ''),
+        '3. RECOMENDACIÓN FINAL DE CENTRIA' => [
+            'Resultado / Recomendación:' => (string) ($ev['recomendacion_tipo'] ?? ''),
+            'Sustento y recomendación detallada:' => (string) ($ev['recomendacion_detalle'] ?? ''),
         ],
     ];
 
     return buildStructuredPdf(
         'CENTRIA - Centro de Terapia Integral',
-        'Ficha de Entrevista Familiar y Evaluacion Psicologica | Catolica School',
+        'Ficha de Entrevista Familiar y Evaluación Psicológica | Católica School',
         'INFORME DE ENTREVISTA CENTRIA - ' . ($p['codigo_seguimiento'] ?? ''),
-        'Fecha de emision: ' . $fechaGen . '   |   Especialista: ' . $evaluadorNombre,
+        'Fecha de emisión: ' . $fechaGen . '   |   Especialista: ' . $evaluadorNombre,
         $sections
     );
 }
 
-function buildCobranzasFichaPdf(array $p, array $ev, string $evaluadorNombre = 'Area de Cobranzas'): string
+function buildCobranzasFichaPdf(array $p, array $ev, string $evaluadorNombre = 'Área de Cobranzas'): string
 {
     $fechaGen = !empty($ev['generado_at']) ? date('d/m/Y H:i', strtotime($ev['generado_at'])) : date('d/m/Y H:i');
     $sections = [
@@ -210,26 +239,62 @@ function buildCobranzasFichaPdf(array $p, array $ev, string $evaluadorNombre = '
             'Postulante:' => ($p['postulante_nombres'] ?? '') . ' ' . ($p['postulante_apellidos'] ?? '') . ' (' . ($p['nivel_postulacion'] ?? '') . ' - ' . ($p['grado_postulacion'] ?? '') . ')',
             'Padre / Madre / Apoderado:' => ($p['ppff_nombres'] ?? '') . ' ' . ($p['ppff_apellidos'] ?? '') . ' (' . ($p['ppff_parentesco'] ?? '') . ')',
             'Documento del Apoderado:' => ($p['ppff_tipo_doc'] ?? 'DNI') . ' ' . ($p['ppff_num_doc'] ?? ''),
-            'Situacion laboral declarada:' => (string) ($p['situacion_laboral'] ?? ''),
+            'Situación laboral declarada:' => (string) ($p['situacion_laboral'] ?? ''),
         ],
-        '2. EVALUACION DE DOCUMENTOS FINANCIEROS' => [
-            'Comprobante de derecho de postulacion:' => (string) ($ev['verificacion_comprobante'] ?? 'Conforme'),
-            'Evaluacion de historial crediticio:' => (string) ($ev['evaluacion_historial_crediticio'] ?? ''),
-            'Evaluacion de sustento economico (Boletas / RXH / Otros):' => (string) ($ev['evaluacion_sustento_ingresos'] ?? ''),
+        '2. EVALUACIÓN DE DOCUMENTOS FINANCIEROS' => [
+            'Comprobante de derecho de postulación:' => (string) ($ev['verificacion_comprobante'] ?? 'Conforme'),
+            'Evaluación de historial crediticio:' => (string) ($ev['evaluacion_historial_crediticio'] ?? ''),
+            'Evaluación de sustento económico (Boletas / RXH / Otros):' => (string) ($ev['evaluacion_sustento_ingresos'] ?? ''),
             'Constancia de no adeudo (colegio de procedencia):' => (string) (($ev['evaluacion_no_adeudo'] ?? '') ?: 'No aplica / Conforme'),
             'Observaciones financieras adicionales:' => (string) (($ev['observaciones_financieras'] ?? '') ?: 'Sin observaciones adicionales.'),
         ],
-        '3. RECOMENDACION FINAL DE COBRANZAS' => [
-            'Resultado de evaluacion financiera:' => (string) ($ev['recomendacion_tipo'] ?? ''),
-            'Sustento y recomendacion detallada:' => (string) ($ev['recomendacion_detalle'] ?? ''),
+        '3. RECOMENDACIÓN FINAL DE COBRANZAS' => [
+            'Resultado de evaluación financiera:' => (string) ($ev['recomendacion_tipo'] ?? ''),
+            'Sustento y recomendación detallada:' => (string) ($ev['recomendacion_detalle'] ?? ''),
         ],
     ];
 
     return buildStructuredPdf(
-        'CATOLICA SCHOOL - AREA DE COBRANZAS',
-        'Informe de Evaluacion Financiera y Crediticia | Proceso de Admision',
+        'CATÓLICA SCHOOL - ÁREA DE COBRANZAS',
+        'Informe de Evaluación Financiera y Crediticia | Proceso de Admisión',
         'INFORME FINANCIERO COBRANZAS - ' . ($p['codigo_seguimiento'] ?? ''),
-        'Fecha de emision: ' . $fechaGen . '   |   Evaluador: ' . $evaluadorNombre,
+        'Fecha de emisión: ' . $fechaGen . '   |   Evaluador: ' . $evaluadorNombre,
+        $sections
+    );
+}
+
+function buildPedagogicoFichaPdf(array $p, array $ev, string $evaluadorNombre = 'Área Pedagógica'): string
+{
+    $fechaGen = !empty($ev['generado_at']) ? date('d/m/Y H:i', strtotime($ev['generado_at'])) : date('d/m/Y H:i');
+    $fechaCita = !empty($p['experiencia_examen_fecha'])
+        ? date('d/m/Y', strtotime((string) $p['experiencia_examen_fecha']))
+            . (!empty($p['experiencia_examen_hora']) ? ' ' . substr((string) $p['experiencia_examen_hora'], 0, 5) : '')
+        : 'Sin fecha registrada';
+
+    $sections = [
+        '1. DATOS DEL POSTULANTE' => [
+            'Postulante:' => ($p['postulante_nombres'] ?? '') . ' ' . ($p['postulante_apellidos'] ?? ''),
+            'Nivel y Grado al que postula:' => ($p['nivel_postulacion'] ?? '') . ' - ' . ($p['grado_postulacion'] ?? ''),
+            'Colegio de procedencia:' => (string) (($p['colegio_procedencia'] ?? '') ?: 'No aplica / Primer ingreso'),
+            'Fecha de Experiencia / Evaluación:' => $fechaCita,
+        ],
+        '2. EVALUACIÓN DE EXPERIENCIA EN AULA Y CONOCIMIENTOS' => [
+            'Desempeño en experiencia en aula:' => (string) ($ev['evaluacion_experiencia_aula'] ?? ''),
+            'Evaluación de conocimientos académicos:' => (string) ($ev['evaluacion_conocimientos'] ?? ''),
+            'Habilidades comunicativas y participación:' => (string) ($ev['evaluacion_habilidades_comunicativas'] ?? ''),
+            'Observaciones pedagógicas adicionales:' => (string) (($ev['observaciones_pedagogicas'] ?? '') ?: 'Sin observaciones adicionales.'),
+        ],
+        '3. RECOMENDACIÓN FINAL PEDAGÓGICA' => [
+            'Resultado de evaluación pedagógica:' => (string) ($ev['recomendacion_tipo'] ?? ''),
+            'Sustento y recomendación detallada:' => (string) ($ev['recomendacion_detalle'] ?? ''),
+        ],
+    ];
+
+    return buildStructuredPdf(
+        'CATÓLICA SCHOOL - ÁREA PEDAGÓGICA',
+        'Informe de Experiencia en Aula y Evaluación de Conocimientos | Admisión',
+        'INFORME PEDAGÓGICO - ' . ($p['codigo_seguimiento'] ?? ''),
+        'Fecha de emisión: ' . $fechaGen . '   |   Evaluador: ' . $evaluadorNombre,
         $sections
     );
 }

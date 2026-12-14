@@ -187,6 +187,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                 );
                 $updEstado->execute([':est' => $nuevoEstado, ':id' => $id]);
 
+                evaluarResultadoFinalPostulacion($pdo, $id);
+
                 $pdo->commit();
 
                 $stmt->execute([':id' => $id]);

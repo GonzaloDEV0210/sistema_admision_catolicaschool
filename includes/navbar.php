@@ -21,24 +21,42 @@ if ($partesNombre) {
         <a href="<?= htmlspecialchars(getHomeUrlForRole($user['rol'])) ?>" class="brand-link">
             <img src="assets/logo/LOGO HORIZONTAL AZUL.png" alt="Católica School" class="brand-logo">
         </a>
-        <button type="button" class="mobile-nav-toggle" id="mobileNavToggle" aria-label="Abrir menú" aria-expanded="false">
+        <div style="display:flex; align-items:center; gap:8px;">
+            <button type="button" class="notif-bell-btn" data-open-notif aria-label="Ver notificaciones" title="Recordatorios y notificaciones">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+                </svg>
+                <span class="notif-badge" data-notif-count style="display:none;">0</span>
+            </button>
+            <button type="button" class="mobile-nav-toggle" id="mobileNavToggle" aria-label="Abrir menú" aria-expanded="false">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="3" y1="6" x2="21" y2="6"/>
                 <line x1="3" y1="12" x2="21" y2="12"/>
                 <line x1="3" y1="18" x2="21" y2="18"/>
             </svg>
         </button>
+        </div>
     </div>
 </header>
 
 <!-- Sidebar principal -->
 <aside class="app-sidebar" id="appSidebar" aria-label="Menú principal">
     <div class="brand-ribbon"></div>
-    <div class="sidebar-header">
-        <a href="<?= htmlspecialchars(getHomeUrlForRole($user['rol'])) ?>" class="brand-link">
-            <img src="assets/logo/LOGO HORIZONTAL AZUL.png" alt="Católica School" class="sidebar-logo">
-        </a>
-        <span class="sidebar-subtitle">Gestión de Admisión</span>
+    <div class="sidebar-header" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+        <div>
+            <a href="<?= htmlspecialchars(getHomeUrlForRole($user['rol'])) ?>" class="brand-link">
+                <img src="assets/logo/LOGO HORIZONTAL AZUL.png" alt="Católica School" class="sidebar-logo">
+            </a>
+            <span class="sidebar-subtitle">Gestión de Admisión</span>
+        </div>
+        <button type="button" class="notif-bell-btn" data-open-notif aria-label="Ver notificaciones" title="Recordatorios y notificaciones">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+            </svg>
+            <span class="notif-badge" data-notif-count style="display:none;">0</span>
+        </button>
     </div>
 
     <nav class="sidebar-nav">
@@ -67,15 +85,17 @@ if ($partesNombre) {
             </a>
         <?php endif; ?>
 
-        <a href="centria_agenda.php" class="sidebar-link <?= ($activePage ?? '') === 'centria_agenda' ? 'active' : '' ?>">
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-                <line x1="16" y1="2" x2="16" y2="6"/>
-                <line x1="8" y1="2" x2="8" y2="6"/>
-                <line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-            <span>Agenda Centria</span>
-        </a>
+        <?php if (isCentria($user) || isPsicologoCentria($user) || isSuperAdmin($user)): ?>
+            <a href="centria_agenda.php" class="sidebar-link <?= ($activePage ?? '') === 'centria_agenda' ? 'active' : '' ?>">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/>
+                    <line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+                <span>Agenda Centria</span>
+            </a>
+        <?php endif; ?>
 
         <?php if (isCobranzas($user) || isSuperAdmin($user)): ?>
             <a href="cobranzas_panel.php" class="sidebar-link <?= ($activePage ?? '') === 'cobranzas' ? 'active' : '' ?>">
@@ -84,6 +104,48 @@ if ($partesNombre) {
                     <line x1="2" y1="10" x2="22" y2="10"/>
                 </svg>
                 <span>Cobranzas</span>
+            </a>
+        <?php endif; ?>
+
+        <?php if (isPedagogico($user) || isSuperAdmin($user)): ?>
+            <a href="pedagogico_panel.php" class="sidebar-link <?= ($activePage ?? '') === 'pedagogico' ? 'active' : '' ?>">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+                    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+                </svg>
+                <span>Pedagógico</span>
+            </a>
+            <a href="pedagogico_agenda.php" class="sidebar-link <?= ($activePage ?? '') === 'pedagogico_agenda' ? 'active' : '' ?>">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/>
+                    <line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                </svg>
+                <span>Agenda Pedagógica</span>
+            </a>
+        <?php endif; ?>
+
+        <?php if (isAsesora($user) || isJefa($user) || isDirectorPedagogico($user) || isSuperAdmin($user)): ?>
+            <a href="agenda_general.php" class="sidebar-link <?= ($activePage ?? '') === 'agenda_general' ? 'active' : '' ?>">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/>
+                    <line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                    <path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/>
+                </svg>
+                <span>Calendario General</span>
+            </a>
+        <?php endif; ?>
+
+        <?php if (isComiteMember($user) || isSuperAdmin($user)): ?>
+            <a href="comite_admision.php" class="sidebar-link <?= ($activePage ?? '') === 'comite' ? 'active' : '' ?>">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 20h9"/>
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
+                </svg>
+                <span>Comité de Admisión</span>
             </a>
         <?php endif; ?>
 
@@ -133,4 +195,25 @@ if ($partesNombre) {
         </a>
     </div>
 </aside>
-<script src="assets/js/panel_loader.js?v=3" defer></script>
+
+<!-- Panel deslizable de notificaciones y recordatorios -->
+<div class="notif-drawer-backdrop" id="notifDrawerBackdrop"></div>
+<aside class="notif-drawer" id="notifDrawer" aria-hidden="true">
+    <div class="notif-drawer-header">
+        <div>
+            <strong>Notificaciones y Recordatorios</strong>
+            <div style="font-size:0.75rem; color:var(--cs-text-muted);">Citas próximas (2 días y 2 horas antes)</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" class="btn-secondary" id="markAllReadBtn" style="min-height:30px; padding:4px 9px; font-size:0.73rem; display:none;">
+                Marcar todo leído
+            </button>
+            <button type="button" class="modal-close" id="closeNotifDrawer" aria-label="Cerrar">&times;</button>
+        </div>
+    </div>
+    <div class="notif-drawer-body" id="notifDrawerBody">
+        <p style="color:var(--cs-text-muted); font-size:0.86rem;">Cargando notificaciones...</p>
+    </div>
+</aside>
+
+<script src="assets/js/panel_loader.js?v=4" defer></script>

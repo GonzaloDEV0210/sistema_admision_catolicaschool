@@ -24,6 +24,7 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
 }
 
 $pdo = getDbConnection();
+$holiday = getHolidayInfo($pdo, $fecha);
 $slotsInicio = getMediaHoraSlots('08:00', '17:30');
 $slots = [];
 
@@ -66,6 +67,7 @@ if (isCentria($user) || isSuperAdmin($user)) {
 $payload = [
     'ok'          => true,
     'fecha'       => $fecha,
+    'holiday'     => $holiday,
     'slots'       => $slots,
     'range_check' => $rangeCheck,
 ];

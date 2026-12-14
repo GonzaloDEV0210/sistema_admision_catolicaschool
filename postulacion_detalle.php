@@ -125,6 +125,20 @@ $stmtCobranzas = $pdo->prepare('SELECT * FROM cobranzas_evaluaciones WHERE postu
 $stmtCobranzas->execute([':pid' => $id]);
 $cobranzasEval = $stmtCobranzas->fetch();
 
+$stmtPedagogico = $pdo->prepare('SELECT * FROM pedagogico_evaluaciones WHERE postulacion_id = :pid LIMIT 1');
+$stmtPedagogico->execute([':pid' => $id]);
+$pedagogicoEval = $stmtPedagogico->fetch();
+
+$stmtComite = $pdo->prepare(
+    'SELECT cv.*, u.nombre_completo AS votante_nombre
+     FROM comite_votos cv
+     LEFT JOIN usuarios u ON u.id = cv.usuario_id
+     WHERE cv.postulacion_id = :pid
+     ORDER BY cv.created_at ASC'
+);
+$stmtComite->execute([':pid' => $id]);
+$comiteVotos = $stmtComite->fetchAll();
+
 $asesorasList = [];
 if (isSuperAdmin($user)) {
     $asesorasList = $pdo->query("SELECT id, nombre_completo FROM usuarios WHERE rol = 'asesora' AND activo = 1 ORDER BY nombre_completo ASC")->fetchAll();
@@ -316,6 +330,51 @@ $estadoMeta = getEstadoMeta($postulacion['estado']);
                             </a>
                         <?php endif; ?>
                     </div>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($pedagogicoEval): ?>
+                <div class="doc-row" style="background: #fffbeb; border-color: #fde68a;">
+                    <div>
+                        <strong>Informe Pedagógico — Experiencia en Aula y Conocimientos (Evaluado)</strong><br>
+                        <small style="color:#92400e;">
+                            Resultado: <strong><?= htmlspecialchars($pedagogicoEval['recomendacion_tipo']) ?></strong>
+                            · Emitido el <?= htmlspecialchars(date('d/m/Y H:i', strtotime((string) $pedagogicoEval['generado_at']))) ?>
+                        </small><br>
+                        <small style="color:var(--cs-text-muted);"><?= htmlspecialchars($pedagogicoEval['recomendacion_detalle']) ?></small>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                        <a href="descargar_pedagogico_pdf.php?id=<?= (int) $postulacion['id'] ?>" class="btn-primary" style="padding:7px 14px; font-size:0.82rem; background:#b45309;">
+                            Descargar PDF
+                        </a>
+                        <?php if (!empty($pedagogicoEval['pdf_drive_url'])): ?>
+                            <a href="<?= htmlspecialchars($pedagogicoEval['pdf_drive_url']) ?>" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="padding:7px 14px; font-size:0.82rem;">
+                                Ver en Drive
+                            </a>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($postulacion['estado'] === 'comite_admision' || count($comiteVotos) > 0): ?>
+                <div class="doc-row" style="background:#f8fafc; border-color:#cbd5e1; flex-direction:column; align-items:stretch;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+                        <strong>Decisión del Comité de Admisión</strong>
+                        <?php if (isComiteMember($user) || isSuperAdmin($user)): ?>
+                            <a href="comite_admision.php" class="btn-secondary" style="padding:5px 12px; font-size:0.78rem;">Ir a Comité de Admisión</a>
+                        <?php endif; ?>
+                    </div>
+                    <?php if (count($comiteVotos) === 0): ?>
+                        <small style="color:var(--cs-text-muted);">Pendiente de votación por el Director Pedagógico, Coordinadora de Nivel y Jefa de Admisión.</small>
+                    <?php else: ?>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                            <?php foreach ($comiteVotos as $cv): ?>
+                                <span class="badge <?= $cv['decision'] === 'aprobar' ? 'badge-approved' : 'badge-rejected' ?>">
+                                    <?= htmlspecialchars($cv['votante_nombre'] ?: $cv['miembro_rol']) ?>: <?= $cv['decision'] === 'aprobar' ? '✓ Aprobar' : '✗ Desaprobar' ?>
+                                </span>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
                 </div>
             <?php endif; ?>
 

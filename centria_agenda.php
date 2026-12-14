@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
 
-$user = requireLogin();
+$user = requireRole(['centria', 'psicologo_centria', 'asesora', 'jefa', 'super_admin']);
 $activePage = 'centria_agenda';
 $pdo = getDbConnection();
 
@@ -91,6 +91,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare('DELETE FROM centria_bloqueos WHERE id = :id')->execute([':id' => $blockId]);
                 $flashSuccess = 'Bloqueo / cita interna eliminada.';
             }
+        } elseif ($action === 'liberar_feriado') {
+            $fFecha = trim((string) ($_POST['fecha'] ?? ''));
+            $hInfo = getHolidayInfo($pdo, $fFecha);
+            if ($hInfo === null) {
+                $flashError = 'La fecha indicada no corresponde a un feriado registrado.';
+            } else {
+                $stmtLib = $pdo->prepare(
+                    'INSERT IGNORE INTO centria_feriados_liberados (fecha, liberado_por) VALUES (:f, :u)'
+                );
+                $stmtLib->execute([':f' => $fFecha, ':u' => (int) $user['id']]);
+                $flashSuccess = "Feriado ({$hInfo['nombre']}) liberado. El día quedó habilitado para agendar citas.";
+            }
+        } elseif ($action === 'bloquear_feriado') {
+            $fFecha = trim((string) ($_POST['fecha'] ?? ''));
+            $hInfo = getHolidayInfo($pdo, $fFecha);
+            if ($hInfo === null) {
+                $flashError = 'La fecha indicada no corresponde a un feriado registrado.';
+            } else {
+                $pdo->prepare('DELETE FROM centria_feriados_liberados WHERE fecha = :f')->execute([':f' => $fFecha]);
+                $flashSuccess = "Feriado ({$hInfo['nombre']}) bloqueado nuevamente para todo el día.";
+            }
         }
     }
 }
@@ -111,11 +132,13 @@ $dias = [];
 $nombresDias = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 for ($i = 0; $i < 6; $i++) {
     $ts = strtotime("+{$i} days", $mondayTs);
+    $fechaDia = date('Y-m-d', $ts);
     $dias[] = [
-        'fecha' => date('Y-m-d', $ts),
-        'label' => $nombresDias[$i],
-        'num'   => date('d', $ts),
-        'today' => date('Y-m-d', $ts) === date('Y-m-d'),
+        'fecha'   => $fechaDia,
+        'label'   => $nombresDias[$i],
+        'num'     => date('d', $ts),
+        'today'   => $fechaDia === date('Y-m-d'),
+        'holiday' => getHolidayInfo($pdo, $fechaDia),
     ];
 }
 
@@ -280,6 +303,7 @@ if ($canViewOwn) {
                         <span class="gcal-legend-item"><span class="gcal-dot" style="background:#f7b519;"></span> Cita interna / Bloqueo</span>
                     <?php endif; ?>
                     <span class="gcal-legend-item"><span class="gcal-dot" style="background:#dc2626;"></span> Copado</span>
+                    <span class="gcal-legend-item"><span class="gcal-dot" style="background:#7c3aed;"></span> Feriado</span>
                 </div>
             </div>
 
@@ -289,9 +313,38 @@ if ($canViewOwn) {
                         <tr>
                             <th>Hora</th>
                             <?php foreach ($dias as $d): ?>
-                                <th class="<?= $d['today'] ? 'is-today' : '' ?>">
+                                <?php
+                                $hDay = $d['holiday'];
+                                $thClasses = [];
+                                if ($d['today']) $thClasses[] = 'is-today';
+                                if ($hDay !== null) {
+                                    $thClasses[] = 'is-holiday';
+                                    if ($hDay['liberado']) $thClasses[] = 'is-holiday-liberated';
+                                }
+                                ?>
+                                <th class="<?= implode(' ', $thClasses) ?>">
                                     <div><?= htmlspecialchars($d['label']) ?></div>
                                     <div class="gcal-day-num"><?= htmlspecialchars($d['num']) ?></div>
+                                    <?php if ($hDay !== null): ?>
+                                        <div>
+                                            <span class="gcal-holiday-badge" title="<?= htmlspecialchars($hDay['nombre']) ?>">
+                                                <?= htmlspecialchars($hDay['nombre']) ?><?= $hDay['liberado'] ? ' · Liberado' : '' ?>
+                                            </span>
+                                        </div>
+                                        <?php if ($isManager): ?>
+                                            <form method="POST" action="centria_agenda.php?semana=<?= urlencode($dias[0]['fecha']) ?>&psicologo_id=<?= $filtroPsi ?>" style="margin:0;">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                                                <input type="hidden" name="fecha" value="<?= htmlspecialchars($d['fecha']) ?>">
+                                                <?php if ($hDay['liberado']): ?>
+                                                    <input type="hidden" name="action" value="bloquear_feriado">
+                                                    <button type="submit" class="gcal-holiday-btn is-relock" title="Volver a bloquear este feriado todo el día">Bloquear feriado</button>
+                                                <?php else: ?>
+                                                    <input type="hidden" name="action" value="liberar_feriado">
+                                                    <button type="submit" class="gcal-holiday-btn" title="Habilitar atención en este día feriado">Liberar día</button>
+                                                <?php endif; ?>
+                                            </form>
+                                        <?php endif; ?>
+                                    <?php endif; ?>
                                 </th>
                             <?php endforeach; ?>
                         </tr>
@@ -303,19 +356,26 @@ if ($canViewOwn) {
                                 <?php foreach ($dias as $d): ?>
                                     <?php
                                     $f = $d['fecha'];
+                                    $hDay = $d['holiday'];
+                                    $isHolidayLocked = ($hDay !== null && !$hDay['liberado']);
                                     $hFinSlot = substr(defaultEndTime($h . ':00'), 0, 5);
                                     $slot = checkCentriaSlotAvailability($pdo, $f, $h, $hFinSlot);
                                     $citasHere = $citasPorSlot[$f][$h] ?? [];
                                     $bloqsHere = $bloqueosPorSlot[$f][$h] ?? [];
+                                    $cellEditable = $canEditCal && !$isHolidayLocked;
                                     ?>
                                     <td
-                                        class="gcal-slot-cell <?= $canEditCal ? 'clickable' : '' ?>"
-                                        <?php if ($canEditCal): ?>
+                                        class="gcal-slot-cell <?= $cellEditable ? 'clickable' : '' ?> <?= $isHolidayLocked ? 'is-holiday' : '' ?>"
+                                        <?php if ($cellEditable): ?>
                                             data-fecha="<?= htmlspecialchars($f) ?>"
                                             data-hora="<?= htmlspecialchars($h) ?>"
                                         <?php endif; ?>
                                     >
-                                        <?php if (!$canViewOwn): ?>
+                                        <?php if ($isHolidayLocked): ?>
+                                            <div class="gcal-event ev-feriado" title="Feriado: <?= htmlspecialchars($hDay['nombre']) ?> (Todo el día bloqueado)">
+                                                <span>Feriado: <?= htmlspecialchars($hDay['nombre']) ?></span>
+                                            </div>
+                                        <?php elseif (!$canViewOwn): ?>
                                             <!-- Vista para Asesoras y Jefa: solo disponibilidad general -->
                                             <?php if ($slot['status'] === 'disponible'): ?>
                                                 <div class="gcal-event ev-libre">Disponible (<?= (int) $slot['libres'] ?>/<?= (int) $slot['total_psicologos'] ?>)</div>

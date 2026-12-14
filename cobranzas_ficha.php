@@ -135,6 +135,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                     ':gen'  => $ahora,
                 ]);
 
+                evaluarResultadoFinalPostulacion($pdo, $id);
+
                 $stmtEv->execute([':pid' => $id]);
                 $evaluacion = $stmtEv->fetch() ?: [];
 

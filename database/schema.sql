@@ -9,15 +9,17 @@ USE `sistema_admision_catolicaschool`;
 CREATE TABLE IF NOT EXISTS `usuarios` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `nombre_completo` VARCHAR(150) NOT NULL,
-  `email` VARCHAR(150) NOT NULL,
+  `username` VARCHAR(80) NOT NULL,
+  `email` VARCHAR(150) NULL,
   `password_hash` VARCHAR(255) NOT NULL,
   `password_encrypted` TEXT NULL,
-  `rol` ENUM('super_admin', 'jefa', 'asesora', 'centria', 'psicologo_centria', 'cobranzas') NOT NULL,
+  `rol` ENUM('super_admin', 'jefa', 'asesora', 'centria', 'psicologo_centria', 'cobranzas', 'pedagogico', 'director_pedagogico', 'coord_inicial', 'coord_primaria', 'coord_secundaria') NOT NULL,
   `codigo_referido` VARCHAR(40) NULL UNIQUE COMMENT 'Código usado en el link compartido al PPFF (?ref=...)',
   `activo` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_usuarios_username` (`username`),
   UNIQUE KEY `uk_usuarios_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -66,7 +68,7 @@ CREATE TABLE IF NOT EXISTS `postulaciones` (
   `numero_operacion` VARCHAR(60) NULL,
 
   -- Gestión interna posterior (Asesoras / Jefa)
-  `estado` ENUM('pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'aprobado', 'rechazado') NOT NULL DEFAULT 'pendiente_revision',
+  `estado` ENUM('pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'comite_admision', 'aprobado', 'rechazado') NOT NULL DEFAULT 'pendiente_revision',
   `notas_internas` TEXT NULL,
 
   -- Agenda de Visita Guiada y Evaluación según grado
@@ -124,12 +126,13 @@ CREATE TABLE IF NOT EXISTS `recordatorios_log` (
   `asesora_id` INT UNSIGNED NULL,
   `tipo_cita` ENUM('visita_guiada', 'entrevista_centria', 'experiencia_examen') NOT NULL,
   `fecha_cita` DATE NOT NULL,
+  `anticipacion` ENUM('2_dias', '2_horas') NOT NULL DEFAULT '2_dias',
   `email_destino` VARCHAR(150) NOT NULL,
   `estado_envio` ENUM('enviado', 'pendiente_smtp', 'error') NOT NULL DEFAULT 'enviado',
   `detalle` VARCHAR(255) NULL,
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_recordatorio_unico` (`postulacion_id`, `tipo_cita`, `fecha_cita`),
+  UNIQUE KEY `uk_recordatorio_unico` (`postulacion_id`, `tipo_cita`, `fecha_cita`, `anticipacion`),
   CONSTRAINT `fk_rec_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -194,13 +197,91 @@ CREATE TABLE IF NOT EXISTS `centria_bloqueos` (
   CONSTRAINT `fk_bloqueo_usuario` FOREIGN KEY (`creado_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Estado leído/no leído de notificaciones internas por usuario
+CREATE TABLE IF NOT EXISTS `notificaciones_leidas` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `usuario_id` INT UNSIGNED NOT NULL,
+  `notif_key` VARCHAR(120) NOT NULL,
+  `leida_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_notif_user` (`usuario_id`, `notif_key`),
+  CONSTRAINT `fk_notif_user` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Evaluaciones pedagógicas (Experiencia en aula y conocimientos) y su PDF generado
+CREATE TABLE IF NOT EXISTS `pedagogico_evaluaciones` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `postulacion_id` INT UNSIGNED NOT NULL,
+  `evaluador_id` INT UNSIGNED NULL,
+  `evaluacion_experiencia_aula` TEXT NOT NULL,
+  `evaluacion_conocimientos` TEXT NOT NULL,
+  `evaluacion_habilidades_comunicativas` TEXT NOT NULL,
+  `observaciones_pedagogicas` TEXT NULL,
+  `recomendacion_tipo` ENUM('Recomendado', 'Recomendado con observaciones', 'No recomendado') NOT NULL,
+  `recomendacion_detalle` TEXT NOT NULL,
+  `pdf_drive_url` VARCHAR(500) NULL,
+  `pdf_nombre` VARCHAR(255) NULL,
+  `generado_at` DATETIME NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_pedagogico_postulacion` (`postulacion_id`),
+  CONSTRAINT `fk_pedagogico_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Feriados nacionales liberados manualmente por la gestora de Centria
+CREATE TABLE IF NOT EXISTS `centria_feriados_liberados` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `fecha` DATE NOT NULL,
+  `liberado_por` INT UNSIGNED NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_feriado_fecha` (`fecha`),
+  CONSTRAINT `fk_feriado_usuario` FOREIGN KEY (`liberado_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Bloqueos de horarios en Agenda Pedagógica (por nivel o general)
+CREATE TABLE IF NOT EXISTS `pedagogico_bloqueos` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `nivel` ENUM('Todos', 'Inicial', 'Primaria', 'Secundaria') NOT NULL DEFAULT 'Todos',
+  `fecha` DATE NOT NULL,
+  `hora` TIME NULL,
+  `hora_fin` TIME NULL,
+  `motivo` VARCHAR(200) NULL,
+  `creado_por` INT UNSIGNED NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_ped_bloq_fecha` (`fecha`),
+  KEY `idx_ped_bloq_nivel` (`nivel`),
+  CONSTRAINT `fk_ped_bloq_usuario` FOREIGN KEY (`creado_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Votos del Comité de Admisión (Director Pedagógico, Coordinadora de Nivel, Jefa de Admisión)
+CREATE TABLE IF NOT EXISTS `comite_votos` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `postulacion_id` INT UNSIGNED NOT NULL,
+  `miembro_rol` ENUM('director_pedagogico', 'coordinadora_nivel', 'jefa') NOT NULL,
+  `usuario_id` INT UNSIGNED NOT NULL,
+  `decision` ENUM('aprobar', 'desaprobar') NOT NULL,
+  `observacion` TEXT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_comite_post_rol` (`postulacion_id`, `miembro_rol`),
+  CONSTRAINT `fk_comite_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_comite_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Usuarios iniciales de prueba (clave por defecto: Catolica2026! - cambiar en producción)
-INSERT IGNORE INTO `usuarios` (`nombre_completo`, `email`, `password_hash`, `rol`, `codigo_referido`) VALUES
-('Super Administrador', 'admin@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'super_admin', NULL),
-('Jefa de Admisión', 'jefa.admision@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'jefa', NULL),
-('Asesora María López', 'correoprueba3@colegiolacatolica.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'MLOPEZ'),
-('Asesora Valeria Torres', 'valeria.torres@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'VTORRES'),
-('Nicole Ismodes', 'centria@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'centria', NULL),
-('Psicóloga Ana Pérez', 'ana.perez@centria.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'psicologo_centria', NULL),
-('Psicólogo Carlos Ruiz', 'carlos.ruiz@centria.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'psicologo_centria', NULL),
-('Área de Cobranzas', 'cobranzas@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'cobranzas', NULL);
+INSERT IGNORE INTO `usuarios` (`nombre_completo`, `username`, `email`, `password_hash`, `rol`, `codigo_referido`) VALUES
+('Super Administrador', 'admin', 'admin@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'super_admin', NULL),
+('Jefa de Admisión', 'jefa', 'jefa.admision@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'jefa', NULL),
+('Asesora María López', 'mlopez', 'correoprueba3@colegiolacatolica.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'MLOPEZ'),
+('Asesora Valeria Torres', 'vtorres', 'valeria.torres@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'asesora', 'VTORRES'),
+('Nicole Ismodes', 'centria', 'centria@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'centria', NULL),
+('Psicóloga Ana Pérez', 'aperez', 'ana.perez@centria.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'psicologo_centria', NULL),
+('Psicólogo Carlos Ruiz', 'cruiz', 'carlos.ruiz@centria.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'psicologo_centria', NULL),
+('Área de Cobranzas', 'cobranzas', 'cobranzas@catolicaschool.edu.pe', '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'cobranzas', NULL),
+('Director Pedagógico', 'director.pedagogico', NULL, '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'director_pedagogico', NULL),
+('Coordinadora Inicial', 'coord.inicial', NULL, '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'coord_inicial', NULL),
+('Coordinadora Primaria', 'coord.primaria', NULL, '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'coord_primaria', NULL),
+('Coordinadora Secundaria', 'coord.secundaria', NULL, '$2y$10$qTrNhevHn53Zp.GQI.L4y.F6Rovvw74qEQZuWhZ3davrMLwdDRCmO', 'coord_secundaria', NULL);

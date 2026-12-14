@@ -82,11 +82,41 @@ function isCobranzas(array $user): bool
     return ($user['rol'] ?? '') === 'cobranzas';
 }
 
+function isPedagogico(array $user): bool
+{
+    return in_array(
+        $user['rol'] ?? '',
+        ['pedagogico', 'director_pedagogico', 'coord_inicial', 'coord_primaria', 'coord_secundaria'],
+        true
+    );
+}
+
+function isDirectorPedagogico(array $user): bool
+{
+    return ($user['rol'] ?? '') === 'director_pedagogico';
+}
+
+function isCoordPedagogica(array $user): bool
+{
+    return in_array($user['rol'] ?? '', ['coord_inicial', 'coord_primaria', 'coord_secundaria'], true);
+}
+
+function getPedagogicoNivelForRole(string $rol): ?string
+{
+    return match ($rol) {
+        'coord_inicial'    => 'Inicial',
+        'coord_primaria'   => 'Primaria',
+        'coord_secundaria' => 'Secundaria',
+        default            => null,
+    };
+}
+
 function getHomeUrlForRole(string $rol): string
 {
     return match ($rol) {
         'centria', 'psicologo_centria' => 'centria_panel.php',
         'cobranzas'                    => 'cobranzas_panel.php',
+        'pedagogico', 'director_pedagogico', 'coord_inicial', 'coord_primaria', 'coord_secundaria' => 'pedagogico_panel.php',
         default                        => 'panel.php',
     };
 }
@@ -142,8 +172,13 @@ function getRoleLabel(string $rol): string
         'asesora'           => 'Asesora de Admisión',
         'centria'           => 'Gestora Centria',
         'psicologo_centria' => 'Psicólogo Centria',
-        'cobranzas'         => 'Cobranzas',
-        default             => $rol,
+        'cobranzas'           => 'Cobranzas',
+        'pedagogico'          => 'Área Pedagógica',
+        'director_pedagogico' => 'Director Pedagógico',
+        'coord_inicial'       => 'Coord. Pedagógica Inicial',
+        'coord_primaria'      => 'Coord. Pedagógica Primaria',
+        'coord_secundaria'    => 'Coord. Pedagógica Secundaria',
+        default               => $rol,
     };
 }
 
@@ -154,6 +189,7 @@ function getEstadoMeta(string $estado): array
         'en_proceso'          => ['label' => 'En proceso',            'class' => 'badge-process'],
         'observado'           => ['label' => 'Observado',             'class' => 'badge-observed'],
         'evaluacion_completa' => ['label' => 'Evaluación completa',   'class' => 'badge-eval-done'],
+        'comite_admision'     => ['label' => 'En Comité de Admisión', 'class' => 'badge-observed'],
         'aprobado'            => ['label' => 'Aprobado',              'class' => 'badge-approved'],
         'rechazado'           => ['label' => 'Rechazado',             'class' => 'badge-rejected'],
         default               => ['label' => $estado,                 'class' => 'badge-pending'],
@@ -167,7 +203,7 @@ function getEstadoMeta(string $estado): array
 function calcularEstadoAutomatico(array $p): string
 {
     $actual = (string) ($p['estado'] ?? 'pendiente_revision');
-    if (in_array($actual, ['aprobado', 'rechazado'], true)) {
+    if (in_array($actual, ['aprobado', 'rechazado', 'comite_admision'], true)) {
         return $actual;
     }
 
@@ -345,6 +381,94 @@ function decryptVisiblePassword(?string $stored): ?string
 }
 
 /**
+ * Calcula la fecha de Domingo de Pascua (YYYY-MM-DD) para un año dado.
+ */
+function getEasterDateForYear(int $year): string
+{
+    $a = $year % 19;
+    $b = intdiv($year, 100);
+    $c = $year % 100;
+    $d = intdiv($b, 4);
+    $e = $b % 4;
+    $f = intdiv($b + 8, 25);
+    $g = intdiv($b - $f + 1, 3);
+    $h = (19 * $a + $b - $d - $g + 15) % 30;
+    $i = intdiv($c, 4);
+    $k = $c % 4;
+    $l = (32 + 2 * $e + 2 * $i - $h - $k) % 7;
+    $m = intdiv($a + 11 * $h + 22 * $l, 451);
+    $month = intdiv($h + $l - 7 * $m + 114, 31);
+    $day = (($h + $l - 7 * $m + 114) % 31) + 1;
+    return sprintf('%04d-%02d-%02d', $year, $month, $day);
+}
+
+/**
+ * Devuelve los feriados nacionales oficiales del Perú para un año dado ['YYYY-MM-DD' => 'Nombre'].
+ */
+function getPeruHolidaysForYear(int $year): array
+{
+    static $cache = [];
+    if (isset($cache[$year])) {
+        return $cache[$year];
+    }
+
+    $easterTs = strtotime(getEasterDateForYear($year));
+    $juevesSanto  = date('Y-m-d', strtotime('-3 days', $easterTs));
+    $viernesSanto = date('Y-m-d', strtotime('-2 days', $easterTs));
+
+    $holidays = [
+        sprintf('%04d-01-01', $year) => 'Año Nuevo',
+        $juevesSanto                 => 'Jueves Santo',
+        $viernesSanto                => 'Viernes Santo',
+        sprintf('%04d-05-01', $year) => 'Día del Trabajo',
+        sprintf('%04d-06-07', $year) => 'Batalla de Arica y Día de la Bandera',
+        sprintf('%04d-06-29', $year) => 'San Pedro y San Pablo',
+        sprintf('%04d-07-23', $year) => 'Día de la Fuerza Aérea del Perú',
+        sprintf('%04d-07-28', $year) => 'Fiestas Patrias',
+        sprintf('%04d-07-29', $year) => 'Fiestas Patrias',
+        sprintf('%04d-08-06', $year) => 'Batalla de Junín',
+        sprintf('%04d-08-30', $year) => 'Santa Rosa de Lima',
+        sprintf('%04d-10-08', $year) => 'Combate de Angamos',
+        sprintf('%04d-11-01', $year) => 'Todos los Santos',
+        sprintf('%04d-12-08', $year) => 'Inmaculada Concepción',
+        sprintf('%04d-12-09', $year) => 'Batalla de Ayacucho',
+        sprintf('%04d-12-25', $year) => 'Navidad',
+    ];
+    ksort($holidays);
+    $cache[$year] = $holidays;
+    return $holidays;
+}
+
+/**
+ * Verifica si una fecha es feriado y si fue liberada por la gestora de Centria.
+ */
+function getHolidayInfo(PDO $pdo, string $fecha): ?array
+{
+    if (!preg_match('/^(\d{4})-\d{2}-\d{2}$/', $fecha, $m)) {
+        return null;
+    }
+    $holidays = getPeruHolidaysForYear((int) $m[1]);
+    if (!isset($holidays[$fecha])) {
+        return null;
+    }
+
+    $liberado = false;
+    try {
+        $stmt = $pdo->prepare('SELECT 1 FROM centria_feriados_liberados WHERE fecha = :fecha LIMIT 1');
+        $stmt->execute([':fecha' => $fecha]);
+        $liberado = (bool) $stmt->fetchColumn();
+    } catch (Throwable $e) {
+        $liberado = false;
+    }
+
+    return [
+        'fecha'    => $fecha,
+        'nombre'   => $holidays[$fecha],
+        'liberado' => $liberado,
+    ];
+}
+
+/**
  * Devuelve la lista de psicólogos activos (Nicole Ismodes + psicólogos Centria)
  * indicando para cada uno si está disponible u ocupado por traslape de horario en [hora, horaFin).
  */
@@ -361,6 +485,15 @@ function getPsicologosDisponibilidadParaSlot(PDO $pdo, ?string $fecha, ?string $
         foreach ($psicologos as &$psi) {
             $psi['disponible'] = true;
             $psi['motivo_ocupado'] = '';
+        }
+        return $psicologos;
+    }
+
+    $holiday = getHolidayInfo($pdo, $fecha);
+    if ($holiday !== null && !$holiday['liberado']) {
+        foreach ($psicologos as &$psi) {
+            $psi['disponible'] = false;
+            $psi['motivo_ocupado'] = 'Feriado: ' . $holiday['nombre'];
         }
         return $psicologos;
     }
@@ -453,6 +586,19 @@ function checkCentriaSlotAvailability(PDO $pdo, string $fecha, ?string $hora, ?s
         $horaFinNorm = defaultEndTime($horaIniNorm);
     }
 
+    // 0. Verificar si es feriado no liberado por la gestora de Centria
+    $holiday = getHolidayInfo($pdo, $fecha);
+    if ($holiday !== null && !$holiday['liberado']) {
+        return [
+            'available'        => false,
+            'status'           => 'feriado',
+            'reason'           => "Feriado ({$holiday['nombre']}) — Día bloqueado por Centria.",
+            'total_psicologos' => 0,
+            'ocupados'         => 0,
+            'libres'           => 0,
+        ];
+    }
+
     // 1. Verificar bloqueos generales (psicologo_id IS NULL)
     $stmtBloq = $pdo->prepare(
         'SELECT hora, hora_fin, motivo FROM centria_bloqueos WHERE psicologo_id IS NULL AND fecha = :fecha'
@@ -531,4 +677,158 @@ function checkCentriaSlotAvailability(PDO $pdo, string $fecha, ?string $hora, ?s
         'ocupados'         => $ocupados,
         'libres'           => $libresReales,
     ];
+}
+
+/**
+ * Verifica si un rango horario [hora, horaFin) en Agenda Pedagógica está disponible o bloqueado (feriado o bloqueo del nivel/general).
+ */
+function checkPedagogicoSlotAvailability(PDO $pdo, string $nivel, string $fecha, ?string $hora, ?string $horaFin = null): array
+{
+    $horaIniNorm = normalizeTimeStr($hora);
+    $horaFinNorm = normalizeTimeStr($horaFin);
+    if ($horaIniNorm !== null && ($horaFinNorm === null || $horaFinNorm <= $horaIniNorm)) {
+        $horaFinNorm = defaultEndTime($horaIniNorm);
+    }
+
+    $holiday = getHolidayInfo($pdo, $fecha);
+    if ($holiday !== null && !$holiday['liberado']) {
+        return [
+            'available' => false,
+            'status'    => 'feriado',
+            'reason'    => "Feriado ({$holiday['nombre']}) — Día bloqueado.",
+        ];
+    }
+
+    try {
+        $stmt = $pdo->prepare(
+            "SELECT nivel, hora, hora_fin, motivo
+             FROM pedagogico_bloqueos
+             WHERE fecha = :fecha AND (nivel = 'Todos' OR nivel = :nivel)"
+        );
+        $stmt->execute([':fecha' => $fecha, ':nivel' => $nivel]);
+        foreach ($stmt->fetchAll() as $b) {
+            $bIni = $b['hora'];
+            $bFin = $b['hora_fin'] ?: ($bIni ? defaultEndTime($bIni) : null);
+            if ($bIni === null || ($horaIniNorm !== null && timeRangesOverlap($horaIniNorm, $horaFinNorm, $bIni, $bFin))) {
+                $motivo = trim((string) ($b['motivo'] ?? ''));
+                $alcance = $b['nivel'] === 'Todos' ? 'Todo Pedagógico' : ('Nivel ' . $b['nivel']);
+                return [
+                    'available' => false,
+                    'status'    => 'bloqueado',
+                    'reason'    => "Horario bloqueado por Pedagógico ({$alcance})" . ($motivo !== '' ? ": {$motivo}" : '.'),
+                ];
+            }
+        }
+    } catch (Throwable $e) {
+        // Si la tabla no existe aún, no bloquea
+    }
+
+    return [
+        'available' => true,
+        'status'    => 'disponible',
+        'reason'    => 'Disponible',
+    ];
+}
+
+function isComiteMember(array $user): bool
+{
+    return isDirectorPedagogico($user) || isCoordPedagogica($user) || isJefa($user);
+}
+
+/**
+ * Devuelve el rol de comité ('director_pedagogico', 'coordinadora_nivel', 'jefa')
+ * si el usuario pertenece al Comité de Admisión para el nivel del postulante.
+ */
+function getComiteMiembroRol(array $user, string $nivelPostulacion): ?string
+{
+    if (isDirectorPedagogico($user)) {
+        return 'director_pedagogico';
+    }
+    if (isJefa($user)) {
+        return 'jefa';
+    }
+    if (isCoordPedagogica($user) && getPedagogicoNivelForRole((string) ($user['rol'] ?? '')) === $nivelPostulacion) {
+        return 'coordinadora_nivel';
+    }
+    return null;
+}
+
+/**
+ * Evalúa si las áreas requeridas (Centria, Cobranzas y Pedagógico según grado) ya emitieron su informe:
+ * - Si todas son verdes (sin observaciones) -> aprueba automáticamente ('aprobado').
+ * - Si hay al menos 1 observación o no recomendado -> pasa a 'comite_admision'.
+ */
+function evaluarResultadoFinalPostulacion(PDO $pdo, int $postulacionId): ?string
+{
+    $stmt = $pdo->prepare('SELECT id, nivel_postulacion, grado_postulacion, estado FROM postulaciones WHERE id = :id LIMIT 1');
+    $stmt->execute([':id' => $postulacionId]);
+    $p = $stmt->fetch();
+    if (!$p) {
+        return null;
+    }
+
+    $flujo = getFlujoPorGrado((string) $p['nivel_postulacion'], (string) $p['grado_postulacion']);
+
+    $stC = $pdo->prepare('SELECT recomendacion_tipo FROM centria_evaluaciones WHERE postulacion_id = :pid LIMIT 1');
+    $stC->execute([':pid' => $postulacionId]);
+    $cenRec = $stC->fetchColumn();
+
+    $stCob = $pdo->prepare('SELECT recomendacion_tipo FROM cobranzas_evaluaciones WHERE postulacion_id = :pid LIMIT 1');
+    $stCob->execute([':pid' => $postulacionId]);
+    $cobRec = $stCob->fetchColumn();
+
+    $pedRec = null;
+    if ($flujo['requiere_experiencia_examen']) {
+        $stPed = $pdo->prepare('SELECT recomendacion_tipo FROM pedagogico_evaluaciones WHERE postulacion_id = :pid LIMIT 1');
+        $stPed->execute([':pid' => $postulacionId]);
+        $pedRec = $stPed->fetchColumn();
+    }
+
+    if ($cenRec === false || $cobRec === false || ($flujo['requiere_experiencia_examen'] && $pedRec === false)) {
+        return null; // Aún faltan evaluaciones de áreas
+    }
+
+    $todoVerde = ($cenRec === 'Recomendado')
+        && ($cobRec === 'Aprobado financieramente')
+        && (!$flujo['requiere_experiencia_examen'] || $pedRec === 'Recomendado');
+
+    if ($todoVerde) {
+        $pdo->prepare("UPDATE postulaciones SET estado = 'aprobado' WHERE id = :id")->execute([':id' => $postulacionId]);
+        return 'aprobado';
+    }
+
+    // Al menos una observación o no recomendado -> Comité de Admisión (si aún no tiene los 3 votos)
+    $stV = $pdo->prepare('SELECT COUNT(*) FROM comite_votos WHERE postulacion_id = :pid');
+    $stV->execute([':pid' => $postulacionId]);
+    if ((int) $stV->fetchColumn() < 3) {
+        $pdo->prepare("UPDATE postulaciones SET estado = 'comite_admision' WHERE id = :id")->execute([':id' => $postulacionId]);
+        return 'comite_admision';
+    }
+
+    return (string) $p['estado'];
+}
+
+/**
+ * Si los 3 miembros del Comité ya votaron, define el estado final ('aprobado' o 'rechazado') por mayoría.
+ */
+function resolverVotosComite(PDO $pdo, int $postulacionId): ?string
+{
+    $stmt = $pdo->prepare('SELECT decision FROM comite_votos WHERE postulacion_id = :pid');
+    $stmt->execute([':pid' => $postulacionId]);
+    $votos = $stmt->fetchAll(PDO::FETCH_COLUMN);
+
+    if (count($votos) < 3) {
+        return null;
+    }
+
+    $aprobar = 0;
+    foreach ($votos as $v) {
+        if ($v === 'aprobar') {
+            $aprobar++;
+        }
+    }
+
+    $nuevoEstado = $aprobar >= 2 ? 'aprobado' : 'rechazado';
+    $pdo->prepare('UPDATE postulaciones SET estado = :est WHERE id = :id')->execute([':est' => $nuevoEstado, ':id' => $postulacionId]);
+    return $nuevoEstado;
 }

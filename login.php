@@ -9,31 +9,31 @@ if ($u = currentUser()) {
 }
 
 $error = '';
-$emailInput = '';
+$usuarioInput = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verifyCsrf($_POST['csrf_token'] ?? null)) {
         $error = 'Sesión expirada. Por favor recargue la página e intente nuevamente.';
     } else {
-        $emailInput = trim((string) ($_POST['email'] ?? ''));
-        $password   = (string) ($_POST['password'] ?? '');
+        $usuarioInput = trim((string) ($_POST['usuario'] ?? $_POST['email'] ?? ''));
+        $password     = (string) ($_POST['password'] ?? '');
 
-        if ($emailInput === '' || $password === '') {
-            $error = 'Ingrese su correo institucional y contraseña.';
+        if ($usuarioInput === '' || $password === '') {
+            $error = 'Ingrese su usuario y contraseña.';
         } else {
             try {
                 $pdo = getDbConnection();
                 $stmt = $pdo->prepare(
-                    'SELECT id, nombre_completo, email, password_hash, rol, codigo_referido, activo
+                    'SELECT id, nombre_completo, username, email, password_hash, rol, codigo_referido, activo
                      FROM usuarios
-                     WHERE email = :email
+                     WHERE username = :ident OR email = :ident2
                      LIMIT 1'
                 );
-                $stmt->execute([':email' => $emailInput]);
+                $stmt->execute([':ident' => $usuarioInput, ':ident2' => $usuarioInput]);
                 $user = $stmt->fetch();
 
                 if (!$user || !password_verify($password, $user['password_hash'])) {
-                    $error = 'Correo o contraseña incorrectos.';
+                    $error = 'Usuario o contraseña incorrectos.';
                 } elseif ((int) $user['activo'] !== 1) {
                     $error = 'Su usuario se encuentra desactivado. Contacte al Super Administrador.';
                 } else {
@@ -41,6 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['usuario'] = [
                         'id'              => (int) $user['id'],
                         'nombre_completo' => $user['nombre_completo'],
+                        'username'        => $user['username'],
                         'email'           => $user['email'],
                         'rol'             => $user['rol'],
                         'codigo_referido' => $user['codigo_referido'],
@@ -84,8 +85,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
 
                 <div class="login-field">
-                    <label for="email">Correo electrónico</label>
-                    <input type="email" id="email" name="email" class="form-control" value="<?= htmlspecialchars($emailInput) ?>" placeholder="usuario@catolicaschool.edu.pe" required autofocus>
+                    <label for="usuario">Usuario</label>
+                    <input type="text" id="usuario" name="usuario" class="form-control" value="<?= htmlspecialchars($usuarioInput) ?>" placeholder="Ej. admin, mlopez, coord.primaria" required autofocus>
                 </div>
 
                 <div class="login-field">
@@ -100,13 +101,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <div class="demo-accounts">
                 <strong>Usuarios de prueba (clave: <code>Catolica2026!</code>):</strong><br>
-                • <strong>Super Admin:</strong> admin@catolicaschool.edu.pe<br>
-                • <strong>Jefa (solo lectura):</strong> jefa.admision@catolicaschool.edu.pe<br>
-                • <strong>Asesora 1 (MLOPEZ):</strong> correoprueba3@colegiolacatolica.edu.pe<br>
-                • <strong>Asesora 2 (VTORRES):</strong> valeria.torres@catolicaschool.edu.pe<br>
-                • <strong>Gestora Centria (Nicole Ismodes):</strong> centria@catolicaschool.edu.pe<br>
-                • <strong>Psicólogo Centria:</strong> ana.perez@centria.pe<br>
-                • <strong>Cobranzas:</strong> cobranzas@catolicaschool.edu.pe
+                • <strong>Super Admin:</strong> <code>admin</code><br>
+                • <strong>Jefa (solo lectura):</strong> <code>jefa.admision</code><br>
+                • <strong>Asesoras:</strong> <code>mlopez</code> · <code>valeria.torres</code><br>
+                • <strong>Centria:</strong> <code>centria</code> (Nicole) · <code>ana.perez</code> · <code>carlos.ruiz</code><br>
+                • <strong>Cobranzas:</strong> <code>cobranzas</code><br>
+                • <strong>Pedagógico:</strong> <code>director.pedagogico</code> · <code>coord.inicial</code> · <code>coord.primaria</code> · <code>coord.secundaria</code>
             </div>
         </div>
     </div>
