@@ -9,6 +9,10 @@ $pdo = getDbConnection();
 
 $flashSuccess = '';
 $flashError   = '';
+if (!empty($_SESSION['flash_success'])) {
+    $flashSuccess = (string) $_SESSION['flash_success'];
+    unset($_SESSION['flash_success']);
+}
 
 // Asignar psicólogo (solo Nicole Ismodes / Gestora Centria o Super Admin)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'assign_psicologo') {

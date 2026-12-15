@@ -178,9 +178,31 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
-            listEl.textContent = files
+            listEl.innerHTML = '';
+            const row = document.createElement('div');
+            row.className = 'doc-selected-row';
+
+            const namesSpan = document.createElement('span');
+            namesSpan.className = 'doc-selected-names';
+            namesSpan.textContent = files
                 .map((f) => `✓ ${f.name} (${formatBytes(f.size)})`)
                 .join(' · ');
+
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'btn-clear-doc';
+            clearBtn.textContent = '✕ Eliminar selección';
+            clearBtn.addEventListener('click', () => {
+                input.value = '';
+                listEl.innerHTML = '';
+                card.classList.remove('is-invalid');
+                if (errEl) errEl.classList.remove('visible');
+                updateDocsProgress();
+            });
+
+            row.appendChild(namesSpan);
+            row.appendChild(clearBtn);
+            listEl.appendChild(row);
             updateDocsProgress();
         });
     });

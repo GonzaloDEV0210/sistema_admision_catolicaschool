@@ -137,10 +137,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
 
                 evaluarResultadoFinalPostulacion($pdo, $id);
 
-                $stmtEv->execute([':pid' => $id]);
-                $evaluacion = $stmtEv->fetch() ?: [];
-
-                $flashSuccess = 'Informe financiero PDF generado' . ($driveUrl ? ' y guardado en Google Drive' : '') . '. La asesora ya puede visualizar el resultado.';
+                $_SESSION['flash_success'] = 'Informe financiero PDF generado' . ($driveUrl ? ' y guardado en Google Drive' : '') . '. La evaluación quedó bloqueada y registrada.';
+                header('Location: cobranzas_panel.php');
+                exit;
             } catch (Throwable $e) {
                 $flashError = 'Error al generar el informe financiero: ' . $e->getMessage();
             }

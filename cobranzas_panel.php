@@ -7,6 +7,12 @@ $user = requireRole(['cobranzas', 'super_admin']);
 $activePage = 'cobranzas';
 $pdo = getDbConnection();
 
+$flashSuccess = '';
+if (!empty($_SESSION['flash_success'])) {
+    $flashSuccess = (string) $_SESSION['flash_success'];
+    unset($_SESSION['flash_success']);
+}
+
 $filtro = trim((string) ($_GET['filtro'] ?? ''));
 
 $where = [];
@@ -60,6 +66,10 @@ $postulaciones = $pdo->query($sql)->fetchAll();
                 Revise los documentos financieros de cada postulante y emita su informe de evaluación en PDF.
             </p>
         </section>
+
+        <?php if ($flashSuccess !== ''): ?>
+            <div class="alert alert-success"><?= htmlspecialchars($flashSuccess) ?></div>
+        <?php endif; ?>
 
         <section class="card">
             <form method="GET" action="cobranzas_panel.php" class="filters-bar">

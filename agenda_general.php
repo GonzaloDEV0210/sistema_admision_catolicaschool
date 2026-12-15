@@ -39,7 +39,7 @@ $mesesEs = [
 ];
 $monthTitle = $mesesEs[(int) date('n', $mondayTs)] . ' ' . date('Y', $mondayTs);
 
-$horarios = getMediaHoraSlots('08:00', '17:30');
+$horarios = getMediaHoraSlots('08:00', '17:45');
 
 $capa = trim((string) ($_GET['capa'] ?? ''));
 if (!in_array($capa, ['', 'centria', 'pedagogico'], true)) {
@@ -255,9 +255,9 @@ $detalleBaseUrl = isDirectorPedagogico($user) ? 'pedagogico_ficha.php?id=' : 'po
                                         <?php else: ?>
                                             <?php if ($slotCentria !== null): ?>
                                                 <?php if ($slotCentria['status'] === 'disponible'): ?>
-                                                    <div class="gcal-event ev-libre">Centria: <?= (int) $slotCentria['libres'] ?>/<?= (int) $slotCentria['total_psicologos'] ?> libre(s)</div>
+                                                    <div class="gcal-event ev-libre">Centria: Disponible</div>
                                                 <?php elseif ($slotCentria['status'] === 'copado'): ?>
-                                                    <div class="gcal-event ev-copado">Centria: Copado</div>
+                                                    <div class="gcal-event ev-copado">Centria: No disponible</div>
                                                 <?php else: ?>
                                                     <div class="gcal-event ev-interno" title="<?= htmlspecialchars($slotCentria['reason']) ?>">Centria: Bloqueado</div>
                                                 <?php endif; ?>

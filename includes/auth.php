@@ -17,7 +17,41 @@ function startSecureSession(): void
 
 function currentUser(): ?array
 {
+    static $syncedThisRequest = false;
     startSecureSession();
+    if (empty($_SESSION['usuario']['id'])) {
+        return null;
+    }
+
+    if (!$syncedThisRequest) {
+        $syncedThisRequest = true;
+        try {
+            $pdo = getDbConnection();
+            $st = $pdo->prepare(
+                'SELECT id, nombre_completo, username, email, rol, codigo_referido, activo
+                 FROM usuarios
+                 WHERE id = :id
+                 LIMIT 1'
+            );
+            $st->execute([':id' => (int) $_SESSION['usuario']['id']]);
+            $fresh = $st->fetch();
+            if (!$fresh || (int) $fresh['activo'] !== 1) {
+                unset($_SESSION['usuario']);
+                return null;
+            }
+            $_SESSION['usuario'] = [
+                'id'              => (int) $fresh['id'],
+                'nombre_completo' => $fresh['nombre_completo'],
+                'username'        => $fresh['username'],
+                'email'           => $fresh['email'],
+                'rol'             => $fresh['rol'],
+                'codigo_referido' => $fresh['codigo_referido'],
+            ];
+        } catch (Throwable $e) {
+            // Si falla conexión puntual, mantiene sesión actual
+        }
+    }
+
     return $_SESSION['usuario'] ?? null;
 }
 
@@ -192,6 +226,7 @@ function getEstadoMeta(string $estado): array
         'comite_admision'     => ['label' => 'En Comité de Admisión', 'class' => 'badge-observed'],
         'aprobado'            => ['label' => 'Aprobado',              'class' => 'badge-approved'],
         'rechazado'           => ['label' => 'Rechazado',             'class' => 'badge-rejected'],
+        'no_continua'         => ['label' => 'Decidió no continuar',  'class' => 'badge-rejected'],
         default               => ['label' => $estado,                 'class' => 'badge-pending'],
     };
 }
@@ -203,7 +238,7 @@ function getEstadoMeta(string $estado): array
 function calcularEstadoAutomatico(array $p): string
 {
     $actual = (string) ($p['estado'] ?? 'pendiente_revision');
-    if (in_array($actual, ['aprobado', 'rechazado', 'comite_admision'], true)) {
+    if (in_array($actual, ['aprobado', 'rechazado', 'comite_admision', 'no_continua'], true)) {
         return $actual;
     }
 
@@ -317,16 +352,16 @@ function formatFechaHora(?string $fecha, ?string $hora, ?string $horaFin = null)
 }
 
 /**
- * Devuelve lista de horarios cada 30 minutos (ej. 08:00, 08:30, ..., 18:00).
+ * Devuelve lista de horarios cada 15 minutos (ej. 08:00, 08:15, ..., 18:00).
  */
-function getMediaHoraSlots(string $inicio = '08:00', string $fin = '18:00'): array
+function getMediaHoraSlots(string $inicio = '08:00', string $fin = '18:00', int $stepMinutes = 15): array
 {
     $slots = [];
     $cur = strtotime("2000-01-01 {$inicio}");
     $end = strtotime("2000-01-01 {$fin}");
     while ($cur <= $end) {
         $slots[] = date('H:i', $cur);
-        $cur = strtotime('+30 minutes', $cur);
+        $cur = strtotime("+{$stepMinutes} minutes", $cur);
     }
     return $slots;
 }
@@ -342,7 +377,7 @@ function normalizeTimeStr(?string $t): ?string
 
 function defaultEndTime(string $startNorm): string
 {
-    return date('H:i:s', strtotime("2000-01-01 {$startNorm} +30 minutes"));
+    return date('H:i:s', strtotime("2000-01-01 {$startNorm} +15 minutes"));
 }
 
 function timeRangesOverlap(string $s1, string $e1, string $s2, string $e2): bool

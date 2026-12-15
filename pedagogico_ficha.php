@@ -47,6 +47,21 @@ $stmtEv = $pdo->prepare('SELECT * FROM pedagogico_evaluaciones WHERE postulacion
 $stmtEv->execute([':pid' => $id]);
 $evaluacion = $stmtEv->fetch() ?: [];
 
+$examenesGrado = [];
+if ($flujo['requiere_experiencia_examen']) {
+    $stEx = $pdo->prepare('SELECT * FROM pedagogico_examenes WHERE grado = :g ORDER BY slot_num ASC');
+    $stEx->execute([':g' => (string) $postulacion['grado_postulacion']]);
+    foreach ($stEx->fetchAll() as $exRow) {
+        $examenesGrado[(int) $exRow['slot_num']] = $exRow;
+    }
+}
+$ex1Titulo = (string) (($evaluacion['examen_1_titulo'] ?? '') ?: ($examenesGrado[1]['titulo'] ?? 'Examen de Conocimientos 1'));
+$ex2Titulo = (string) (($evaluacion['examen_2_titulo'] ?? '') ?: ($examenesGrado[2]['titulo'] ?? 'Examen de Conocimientos 2'));
+$selectedExamSlot = !empty($evaluacion['examen_2_resultado']) ? '2' : (!empty($evaluacion['examen_1_resultado']) ? '1' : '');
+$selectedExamRes  = $selectedExamSlot === '2'
+    ? (string) $evaluacion['examen_2_resultado']
+    : ($selectedExamSlot === '1' ? (string) $evaluacion['examen_1_resultado'] : '');
+
 $yaGenerado = !empty($evaluacion['id']) && !empty($evaluacion['generado_at']);
 $esSoloLecturaDirector = isDirectorPedagogico($user);
 $bloqueadoEdicion = $esSoloLecturaDirector || ($yaGenerado && !isSuperAdmin($user));
@@ -63,6 +78,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
         $flashError = 'Token de seguridad inválido. Recargue la página.';
     } else {
         $evalAula  = trim((string) ($_POST['evaluacion_experiencia_aula'] ?? ''));
+        $exElegido = trim((string) ($_POST['examen_elegido'] ?? ''));
+        $exRes     = trim((string) ($_POST['examen_resultado'] ?? ''));
+        $ex1Tit    = trim((string) ($_POST['examen_1_titulo'] ?? $ex1Titulo));
+        $ex2Tit    = trim((string) ($_POST['examen_2_titulo'] ?? $ex2Titulo));
+        $ex1Res    = ($exElegido === '1') ? $exRes : '';
+        $ex2Res    = ($exElegido === '2') ? $exRes : '';
         $evalConoc = trim((string) ($_POST['evaluacion_conocimientos'] ?? ''));
         $evalComun = trim((string) ($_POST['evaluacion_habilidades_comunicativas'] ?? ''));
         $obsPed    = trim((string) ($_POST['observaciones_pedagogicas'] ?? ''));
@@ -70,9 +91,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
         $recDetalle = trim((string) ($_POST['recomendacion_detalle'] ?? ''));
 
         if ($evalAula === '' || $evalConoc === '' || $evalComun === ''
+            || ($flujo['requiere_experiencia_examen'] && (!in_array($exElegido, ['1', '2'], true) || $exRes === ''))
             || !in_array($recTipo, ['Recomendado', 'Recomendado con observaciones', 'No recomendado'], true)
             || $recDetalle === '') {
-            $flashError = 'Complete todos los campos obligatorios de evaluación pedagógica y la recomendación final.';
+            $flashError = 'Complete todos los campos obligatorios, seleccione cuál examen rindió el postulante con su resultado y elija la recomendación final.';
         } else {
             try {
                 $pdfNombre = 'Informe_Pedagogico_' . $postulacion['codigo_seguimiento'] . '.pdf';
@@ -80,6 +102,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
 
                 $evDataForPdf = [
                     'evaluacion_experiencia_aula'        => $evalAula,
+                    'examen_1_titulo'                    => $ex1Tit,
+                    'examen_1_resultado'                 => $ex1Res,
+                    'examen_2_titulo'                    => $ex2Tit,
+                    'examen_2_resultado'                 => $ex2Res,
                     'evaluacion_conocimientos'           => $evalConoc,
                     'evaluacion_habilidades_comunicativas' => $evalComun,
                     'observaciones_pedagogicas'          => $obsPed,
@@ -104,14 +130,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                 $saveEv = $pdo->prepare(
                     'INSERT INTO pedagogico_evaluaciones (
                         postulacion_id, evaluador_id,
-                        evaluacion_experiencia_aula, evaluacion_conocimientos, evaluacion_habilidades_comunicativas,
+                        evaluacion_experiencia_aula,
+                        examen_1_titulo, examen_1_resultado, examen_2_titulo, examen_2_resultado,
+                        evaluacion_conocimientos, evaluacion_habilidades_comunicativas,
                         observaciones_pedagogicas, recomendacion_tipo, recomendacion_detalle,
                         pdf_drive_url, pdf_nombre, generado_at
                     ) VALUES (
-                        :pid, :eid, :ea, :ec, :eh, :obs, :rt, :rd, :url, :pnom, :gen
+                        :pid, :eid, :ea, :e1t, :e1r, :e2t, :e2r, :ec, :eh, :obs, :rt, :rd, :url, :pnom, :gen
                     ) ON DUPLICATE KEY UPDATE
                         evaluador_id = VALUES(evaluador_id),
                         evaluacion_experiencia_aula = VALUES(evaluacion_experiencia_aula),
+                        examen_1_titulo = VALUES(examen_1_titulo),
+                        examen_1_resultado = VALUES(examen_1_resultado),
+                        examen_2_titulo = VALUES(examen_2_titulo),
+                        examen_2_resultado = VALUES(examen_2_resultado),
                         evaluacion_conocimientos = VALUES(evaluacion_conocimientos),
                         evaluacion_habilidades_comunicativas = VALUES(evaluacion_habilidades_comunicativas),
                         observaciones_pedagogicas = VALUES(observaciones_pedagogicas),
@@ -125,6 +157,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                     ':pid'  => $id,
                     ':eid'  => (int) $user['id'],
                     ':ea'   => $evalAula,
+                    ':e1t'  => $ex1Tit !== '' ? $ex1Tit : null,
+                    ':e1r'  => $ex1Res !== '' ? $ex1Res : null,
+                    ':e2t'  => $ex2Tit !== '' ? $ex2Tit : null,
+                    ':e2r'  => $ex2Res !== '' ? $ex2Res : null,
                     ':ec'   => $evalConoc,
                     ':eh'   => $evalComun,
                     ':obs'  => $obsPed !== '' ? $obsPed : null,
@@ -152,15 +188,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
 
                 evaluarResultadoFinalPostulacion($pdo, $id);
 
-                $stmt->execute([':id' => $id]);
-                $postulacion = $stmt->fetch();
-
-                $stmtEv->execute([':pid' => $id]);
-                $evaluacion = $stmtEv->fetch() ?: [];
-                $yaGenerado = true;
-                $bloqueadoEdicion = !isSuperAdmin($user);
-
-                $flashSuccess = 'Informe Pedagógico PDF generado' . ($driveUrl ? ' y guardado en Google Drive' : '') . '. La asesora ya puede visualizar el resultado.';
+                $_SESSION['flash_success'] = 'Informe Pedagógico PDF generado' . ($driveUrl ? ' y guardado en Google Drive' : '') . '. La evaluación quedó bloqueada y registrada.';
+                header('Location: pedagogico_panel.php');
+                exit;
             } catch (Throwable $e) {
                 $flashError = 'Error al generar el informe pedagógico: ' . $e->getMessage();
             }
@@ -271,10 +301,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
             <?php endif; ?>
         </section>
 
+        <?php if ($flujo['requiere_experiencia_examen']): ?>
+            <section class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+                    <h2 style="margin:0; font-size:1.05rem;">Exámenes de Conocimientos del Grado (<?= htmlspecialchars($postulacion['grado_postulacion']) ?>)</h2>
+                    <a href="pedagogico_examenes.php" class="btn-secondary" style="padding:5px 12px; font-size:0.78rem;">Gestionar exámenes del grado</a>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px;">
+                    <?php foreach ([1, 2] as $sl): ?>
+                        <?php $exItem = $examenesGrado[$sl] ?? null; ?>
+                        <div class="doc-row" style="margin:0;">
+                            <div>
+                                <strong>Examen <?= $sl ?>: <?= htmlspecialchars($exItem ? $exItem['titulo'] : 'Sin subir') ?></strong><br>
+                                <small style="color:var(--cs-text-muted);">
+                                    <?= $exItem ? htmlspecialchars($exItem['archivo_nombre']) : 'Aún no se ha cargado archivo para este grado' ?>
+                                </small>
+                            </div>
+                            <?php if ($exItem): ?>
+                                <div style="display:flex; gap:6px; flex-shrink:0;">
+                                    <a href="<?= htmlspecialchars($exItem['archivo_url']) ?>" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="padding:6px 10px; font-size:0.78rem;">
+                                        Ver
+                                    </a>
+                                    <a href="<?= htmlspecialchars(getDriveDownloadUrl((string) $exItem['archivo_url'])) ?>" target="_blank" rel="noopener noreferrer" class="btn-primary" style="padding:6px 10px; font-size:0.78rem; background:#15803d;">
+                                        Descargar
+                                    </a>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </section>
+        <?php endif; ?>
+
         <form method="POST" id="pedagogicoForm">
             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
             <input type="hidden" name="action" value="generate_pdf">
             <input type="hidden" name="id" value="<?= (int) $postulacion['id'] ?>">
+            <input type="hidden" name="examen_1_titulo" value="<?= htmlspecialchars($ex1Titulo) ?>">
+            <input type="hidden" name="examen_2_titulo" value="<?= htmlspecialchars($ex2Titulo) ?>">
 
             <section class="card">
                 <h2 style="margin-top:0; font-size:1.05rem;">2. Evaluación de Experiencia en Aula y Conocimientos</h2>
@@ -283,8 +347,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                         <label for="eval_aula">Desempeño en Experiencia en Aula (integración, conducta, trabajo en equipo) *</label>
                         <textarea id="eval_aula" name="evaluacion_experiencia_aula" class="form-control" rows="3" required placeholder="Describa la adaptación en aula, respeto de normas, interacción con pares y docentes..."><?= htmlspecialchars($evaluacion['evaluacion_experiencia_aula'] ?? '') ?></textarea>
                     </div>
+                    <?php if ($flujo['requiere_experiencia_examen']): ?>
+                        <div class="detail-grid">
+                            <div class="filter-group">
+                                <label for="examen_elegido">Examen rendido por el postulante (escoja 1) *</label>
+                                <select id="examen_elegido" name="examen_elegido" class="form-control" required>
+                                    <option value="">Seleccione el examen aplicado...</option>
+                                    <option value="1" <?= $selectedExamSlot === '1' ? 'selected' : '' ?>>Examen 1: <?= htmlspecialchars($ex1Titulo) ?></option>
+                                    <option value="2" <?= $selectedExamSlot === '2' ? 'selected' : '' ?>>Examen 2: <?= htmlspecialchars($ex2Titulo) ?></option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label for="examen_resultado">Resultado del examen elegido *</label>
+                                <textarea id="examen_resultado" name="examen_resultado" class="form-control" rows="2" required placeholder="Nota / nivel alcanzado y desempeño en el examen aplicado..."><?= htmlspecialchars($selectedExamRes) ?></textarea>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                     <div class="filter-group">
-                        <label for="eval_conoc">Evaluación de Conocimientos (Matemática, Comunicación y áreas evaluadas) *</label>
+                        <label for="eval_conoc">Síntesis de Evaluación de Conocimientos *</label>
                         <textarea id="eval_conoc" name="evaluacion_conocimientos" class="form-control" rows="3" required placeholder="Indique nivel de dominio académico respecto al grado al que postula, fortalezas y brechas..."><?= htmlspecialchars($evaluacion['evaluacion_conocimientos'] ?? '') ?></textarea>
                     </div>
                     <div class="filter-group">
@@ -372,6 +452,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                 }
 
                 const ea = document.getElementById('eval_aula').value.trim();
+                const exSelEl = document.getElementById('examen_elegido');
+                const exResEl = document.getElementById('examen_resultado');
+                const exHtml = (exSelEl && exResEl)
+                    ? `<p><strong>${escHtml(exSelEl.options[exSelEl.selectedIndex]?.text || 'Examen aplicado')}:</strong><br>${escHtml(exResEl.value.trim()).replace(/\n/g, '<br>')}</p>`
+                    : '';
                 const ec = document.getElementById('eval_conoc').value.trim();
                 const eh = document.getElementById('eval_comun').value.trim();
                 const obs = document.getElementById('obs_ped').value.trim() || 'Sin observaciones adicionales.';
@@ -383,7 +468,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                     <strong>Nivel / Grado:</strong> <?= htmlspecialchars($postulacion['nivel_postulacion'] . ' - ' . $postulacion['grado_postulacion']) ?></p>
                     <hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0;">
                     <p><strong>Experiencia en aula:</strong><br>${escHtml(ea).replace(/\n/g, '<br>')}</p>
-                    <p><strong>Evaluación de conocimientos:</strong><br>${escHtml(ec).replace(/\n/g, '<br>')}</p>
+                    ${exHtml}
+                    <p><strong>Síntesis de conocimientos:</strong><br>${escHtml(ec).replace(/\n/g, '<br>')}</p>
                     <p><strong>Habilidades comunicativas:</strong><br>${escHtml(eh).replace(/\n/g, '<br>')}</p>
                     <p><strong>Observaciones adicionales:</strong><br>${escHtml(obs).replace(/\n/g, '<br>')}</p>
                     <hr style="border:none;border-top:1px solid #e2e8f0;margin:12px 0;">

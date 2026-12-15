@@ -102,9 +102,9 @@ $mesesEs = [
 ];
 $monthTitle = $mesesEs[(int) date('n', $mondayTs)] . ' ' . date('Y', $mondayTs);
 
-$horarios    = getMediaHoraSlots('08:00', '17:30');
-$slotsInicio = getMediaHoraSlots('08:00', '17:30');
-$slotsFin    = getMediaHoraSlots('08:30', '18:00');
+$horarios    = getMediaHoraSlots('08:00', '17:45');
+$slotsInicio = getMediaHoraSlots('08:00', '17:45');
+$slotsFin    = getMediaHoraSlots('08:15', '18:00');
 
 $filtroNivel = $nivelAsignado ?? trim((string) ($_GET['nivel'] ?? ''));
 if ($nivelAsignado === null && !in_array($filtroNivel, ['', 'Inicial', 'Primaria', 'Secundaria'], true)) {
@@ -406,7 +406,7 @@ foreach ($stmtB->fetchAll() as $b) {
                     return;
                 }
                 const [h, m] = startVal.split(':').map(Number);
-                const tot = h * 60 + m + 30;
+                const tot = h * 60 + m + 15;
                 pHoraFin.value = `${String(Math.floor(tot / 60)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
             }
 

@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS `postulaciones` (
   `numero_operacion` VARCHAR(60) NULL,
 
   -- Gestión interna posterior (Asesoras / Jefa)
-  `estado` ENUM('pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'comite_admision', 'aprobado', 'rechazado') NOT NULL DEFAULT 'pendiente_revision',
+  `estado` ENUM('pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'comite_admision', 'aprobado', 'rechazado', 'no_continua') NOT NULL DEFAULT 'pendiente_revision',
   `notas_internas` TEXT NULL,
 
   -- Agenda de Visita Guiada y Evaluación según grado
@@ -214,6 +214,10 @@ CREATE TABLE IF NOT EXISTS `pedagogico_evaluaciones` (
   `postulacion_id` INT UNSIGNED NOT NULL,
   `evaluador_id` INT UNSIGNED NULL,
   `evaluacion_experiencia_aula` TEXT NOT NULL,
+  `examen_1_titulo` VARCHAR(150) NULL,
+  `examen_1_resultado` TEXT NULL,
+  `examen_2_titulo` VARCHAR(150) NULL,
+  `examen_2_resultado` TEXT NULL,
   `evaluacion_conocimientos` TEXT NOT NULL,
   `evaluacion_habilidades_comunicativas` TEXT NOT NULL,
   `observaciones_pedagogicas` TEXT NULL,
@@ -269,6 +273,24 @@ CREATE TABLE IF NOT EXISTS `comite_votos` (
   UNIQUE KEY `uk_comite_post_rol` (`postulacion_id`, `miembro_rol`),
   CONSTRAINT `fk_comite_postulacion` FOREIGN KEY (`postulacion_id`) REFERENCES `postulaciones` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_comite_usuario` FOREIGN KEY (`usuario_id`) REFERENCES `usuarios` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Exámenes de conocimientos (hasta 2 por grado, desde 2° Primaria a 5° Secundaria)
+CREATE TABLE IF NOT EXISTS `pedagogico_examenes` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `nivel` ENUM('Primaria', 'Secundaria') NOT NULL,
+  `grado` VARCHAR(50) NOT NULL,
+  `slot_num` TINYINT UNSIGNED NOT NULL COMMENT '1 o 2 (hasta 2 exámenes por grado)',
+  `titulo` VARCHAR(150) NOT NULL,
+  `archivo_url` VARCHAR(500) NOT NULL,
+  `archivo_nombre` VARCHAR(255) NOT NULL,
+  `mime_type` VARCHAR(80) NOT NULL,
+  `subido_por` INT UNSIGNED NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_examen_grado_slot` (`grado`, `slot_num`),
+  CONSTRAINT `fk_examen_usuario` FOREIGN KEY (`subido_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Usuarios iniciales de prueba (clave por defecto: Catolica2026! - cambiar en producción)

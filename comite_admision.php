@@ -218,11 +218,11 @@ $miembrosLabels = [
                                         <?= htmlspecialchars($estadoMeta['label']) ?>
                                     </span>
                                     <?php if (isSuperAdmin($user) && count($votosHere) > 0): ?>
-                                        <form method="POST" action="comite_admision.php" style="margin:0;" onsubmit="return confirm('¿Resetear los votos del Comité para este postulante? Los miembros podrán volver a votar.');">
+                                        <form method="POST" action="comite_admision.php" style="margin:0;" class="comite-reset-form" data-postulante="<?= htmlspecialchars($row['postulante_nombres'] . ' ' . $row['postulante_apellidos']) ?>">
                                             <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                                             <input type="hidden" name="action" value="reset_votos">
                                             <input type="hidden" name="postulacion_id" value="<?= $pid ?>">
-                                            <button type="submit" class="btn-secondary" style="padding:5px 10px; font-size:0.76rem; color:#dc2626; border-color:#fecaca;">
+                                            <button type="button" class="btn-secondary comite-reset-trigger" style="padding:5px 10px; font-size:0.76rem; color:#dc2626; border-color:#fecaca;">
                                                 Resetear votos (Admin)
                                             </button>
                                         </form>
@@ -289,15 +289,16 @@ $miembrosLabels = [
 
                             <!-- Formulario de voto para el miembro actual -->
                             <?php if ($miRolComite !== null && !$yaVote && $row['estado'] === 'comite_admision'): ?>
-                                <form method="POST" action="comite_admision.php" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding-top:10px; border-top:1px dashed var(--cs-border);">
+                                <form method="POST" action="comite_admision.php" class="comite-vote-form" data-postulante="<?= htmlspecialchars($row['postulante_nombres'] . ' ' . $row['postulante_apellidos']) ?>" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding-top:10px; border-top:1px dashed var(--cs-border);">
                                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
                                     <input type="hidden" name="action" value="votar">
                                     <input type="hidden" name="postulacion_id" value="<?= $pid ?>">
+                                    <input type="hidden" name="decision" value="">
                                     <input type="text" name="observacion" class="form-control" style="flex:1; min-width:220px;" placeholder="Comentario breve del comité (opcional)">
-                                    <button type="submit" name="decision" value="aprobar" class="btn-primary" style="background:#15803d;" onclick="return confirm('¿Confirmar voto APROBAR? Una vez emitido no podrá editarlo.');">
+                                    <button type="button" class="btn-primary comite-vote-btn" data-decision="aprobar" style="background:#15803d;">
                                         ✓ Aprobar
                                     </button>
-                                    <button type="submit" name="decision" value="desaprobar" class="btn-primary" style="background:#dc2626;" onclick="return confirm('¿Confirmar voto DESAPROBAR? Una vez emitido no podrá editarlo.');">
+                                    <button type="button" class="btn-primary comite-vote-btn" data-decision="desaprobar" style="background:#dc2626;">
                                         ✗ Desaprobar
                                     </button>
                                 </form>
@@ -312,5 +313,105 @@ $miembrosLabels = [
             <?php endif; ?>
         </section>
     </main>
+
+    <!-- MODAL MODERNO DE CONFIRMACIÓN DE VOTO / RESET -->
+    <div class="modal-backdrop" id="comiteConfirmModal" aria-hidden="true">
+        <div class="modal-dialog" style="max-width:460px;" role="dialog" aria-modal="true" aria-labelledby="comiteModalTitle">
+            <div class="modal-header">
+                <h3 id="comiteModalTitle">Confirmar Decisión</h3>
+                <button type="button" class="modal-close" data-close-comite-modal aria-label="Cerrar">&times;</button>
+            </div>
+            <div class="modal-body" style="text-align:center; padding-top:10px;">
+                <div id="comiteModalIcon" style="width:54px; height:54px; border-radius:50%; margin:0 auto 12px; display:flex; align-items:center; justify-content:center; font-size:1.5rem; font-weight:800;"></div>
+                <p id="comiteModalPostulante" style="margin:0 0 6px; font-weight:800; font-size:1.05rem; color:var(--cs-text);"></p>
+                <p id="comiteModalDesc" style="margin:0 0 10px; font-size:0.88rem; color:var(--cs-text-muted); line-height:1.5;"></p>
+                <div id="comiteModalObsBox" style="display:none; background:#f8fafc; border:1px solid var(--cs-border); border-radius:10px; padding:8px 12px; font-size:0.82rem; color:var(--cs-text); text-align:left;"></div>
+            </div>
+            <div class="modal-footer" style="justify-content:center; gap:10px;">
+                <button type="button" class="btn-secondary" data-close-comite-modal>Cancelar</button>
+                <button type="button" class="btn-primary" id="comiteModalConfirmBtn">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const comiteModal = document.getElementById('comiteConfirmModal');
+        const comiteIcon  = document.getElementById('comiteModalIcon');
+        const comiteTitle = document.getElementById('comiteModalTitle');
+        const comitePost  = document.getElementById('comiteModalPostulante');
+        const comiteDesc  = document.getElementById('comiteModalDesc');
+        const comiteObs   = document.getElementById('comiteModalObsBox');
+        const comiteOkBtn = document.getElementById('comiteModalConfirmBtn');
+        let pendingComiteForm = null;
+
+        document.querySelectorAll('.comite-vote-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const form = btn.closest('.comite-vote-form');
+                if (!form) return;
+                const decision = btn.dataset.decision;
+                const obsVal = (form.querySelector('input[name="observacion"]')?.value || '').trim();
+                form.querySelector('input[name="decision"]').value = decision;
+                pendingComiteForm = form;
+
+                const esAprobar = decision === 'aprobar';
+                comiteTitle.textContent = esAprobar ? 'Confirmar Voto: APROBAR' : 'Confirmar Voto: DESAPROBAR';
+                comitePost.textContent = form.dataset.postulante || 'Postulante';
+                comiteIcon.textContent = esAprobar ? '✓' : '✗';
+                comiteIcon.style.background = esAprobar ? '#dcfce7' : '#fee2e2';
+                comiteIcon.style.color = esAprobar ? '#15803d' : '#dc2626';
+                comiteDesc.textContent = esAprobar
+                    ? 'Está por emitir su voto para APROBAR al postulante. Una vez registrado, no podrá editarlo.'
+                    : 'Está por emitir su voto para DESAPROBAR al postulante. Una vez registrado, no podrá editarlo.';
+
+                if (obsVal !== '') {
+                    comiteObs.style.display = 'block';
+                    comiteObs.innerHTML = '<strong>Comentario:</strong> ' + obsVal.replace(/[&<>"']/g, (m) => ({
+                        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+                    }[m]));
+                } else {
+                    comiteObs.style.display = 'none';
+                }
+
+                comiteOkBtn.textContent = esAprobar ? 'Sí, Aprobar' : 'Sí, Desaprobar';
+                comiteOkBtn.style.background = esAprobar ? '#15803d' : '#dc2626';
+                comiteModal.classList.add('open');
+            });
+        });
+
+        document.querySelectorAll('.comite-reset-trigger').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const form = btn.closest('.comite-reset-form');
+                if (!form) return;
+                pendingComiteForm = form;
+                comiteTitle.textContent = 'Resetear Votación del Comité';
+                comitePost.textContent = form.dataset.postulante || 'Postulante';
+                comiteIcon.textContent = '↺';
+                comiteIcon.style.background = '#fef3c7';
+                comiteIcon.style.color = '#b45309';
+                comiteDesc.textContent = 'Se eliminarán todos los votos emitidos para este postulante y los integrantes del Comité podrán volver a votar.';
+                comiteObs.style.display = 'none';
+                comiteOkBtn.textContent = 'Sí, Resetear Votos';
+                comiteOkBtn.style.background = '#dc2626';
+                comiteModal.classList.add('open');
+            });
+        });
+
+        comiteOkBtn.addEventListener('click', () => {
+            if (!pendingComiteForm) return;
+            comiteOkBtn.disabled = true;
+            comiteModal.classList.remove('open');
+            if (typeof window.showSystemLoader === 'function') {
+                window.showSystemLoader('Registrando decisión...', 'Guardando votación del Comité de Admisión.');
+            }
+            pendingComiteForm.submit();
+        });
+
+        document.querySelectorAll('[data-close-comite-modal]').forEach((b) => {
+            b.addEventListener('click', () => comiteModal.classList.remove('open'));
+        });
+        comiteModal.addEventListener('click', (e) => {
+            if (e.target === comiteModal) comiteModal.classList.remove('open');
+        });
+    </script>
 </body>
 </html>

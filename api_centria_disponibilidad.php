@@ -25,7 +25,7 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
 
 $pdo = getDbConnection();
 $holiday = getHolidayInfo($pdo, $fecha);
-$slotsInicio = getMediaHoraSlots('08:00', '17:30');
+$slotsInicio = getMediaHoraSlots('08:00', '17:45');
 $slots = [];
 
 foreach ($slotsInicio as $h) {

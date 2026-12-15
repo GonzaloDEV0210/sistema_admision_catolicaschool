@@ -7,6 +7,12 @@ $user = requireRole(['pedagogico', 'director_pedagogico', 'coord_inicial', 'coor
 $activePage = 'pedagogico';
 $pdo = getDbConnection();
 
+$flashSuccess = '';
+if (!empty($_SESSION['flash_success'])) {
+    $flashSuccess = (string) $_SESSION['flash_success'];
+    unset($_SESSION['flash_success']);
+}
+
 $filtro = trim((string) ($_GET['filtro'] ?? ''));
 $nivelFiltro = trim((string) ($_GET['nivel'] ?? ''));
 $nivelAsignado = getPedagogicoNivelForRole($user['rol']);
@@ -89,6 +95,10 @@ $postulaciones = $stmt->fetchAll();
                 <?php endif; ?>
             </p>
         </section>
+
+        <?php if ($flashSuccess !== ''): ?>
+            <div class="alert alert-success"><?= htmlspecialchars($flashSuccess) ?></div>
+        <?php endif; ?>
 
         <section class="card">
             <form method="GET" action="pedagogico_panel.php" class="filters-bar">

@@ -148,9 +148,9 @@ $mesesEs = [
 ];
 $monthTitle = $mesesEs[(int) date('n', $mondayTs)] . ' ' . date('Y', $mondayTs);
 
-$horarios = getMediaHoraSlots('08:00', '17:30');
-$slotsInicio = getMediaHoraSlots('08:00', '17:30');
-$slotsFin    = getMediaHoraSlots('08:30', '18:00');
+$horarios = getMediaHoraSlots('08:00', '17:45');
+$slotsInicio = getMediaHoraSlots('08:00', '17:45');
+$slotsFin    = getMediaHoraSlots('08:15', '18:00');
 
 // Filtro de psicólogo para Nicole / Super Admin
 $filtroPsi = 0;
@@ -378,9 +378,9 @@ if ($canViewOwn) {
                                         <?php elseif (!$canViewOwn): ?>
                                             <!-- Vista para Asesoras y Jefa: solo disponibilidad general -->
                                             <?php if ($slot['status'] === 'disponible'): ?>
-                                                <div class="gcal-event ev-libre">Disponible (<?= (int) $slot['libres'] ?>/<?= (int) $slot['total_psicologos'] ?>)</div>
+                                                <div class="gcal-event ev-libre">Disponible</div>
                                             <?php elseif ($slot['status'] === 'copado'): ?>
-                                                <div class="gcal-event ev-copado">Copado</div>
+                                                <div class="gcal-event ev-copado">No disponible</div>
                                             <?php else: ?>
                                                 <div class="gcal-event ev-interno" title="<?= htmlspecialchars($slot['reason']) ?>">Bloqueado</div>
                                             <?php endif; ?>
@@ -512,7 +512,7 @@ if ($canViewOwn) {
                     return;
                 }
                 const [h, m] = startVal.split(':').map(Number);
-                const tot = h * 60 + m + 30;
+                const tot = h * 60 + m + 15;
                 const nh = String(Math.floor(tot / 60)).padStart(2, '0');
                 const nm = String(tot % 60).padStart(2, '0');
                 cHoraFin.value = `${nh}:${nm}`;

@@ -11,6 +11,60 @@ $pdo = getDbConnection();
 $flashSuccess = '';
 $flashError   = '';
 
+// Marcar o reactivar postulante que decidió no continuar (Asesora propia o Super Admin)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'toggle_no_continua') {
+    if (!verifyCsrf($_POST['csrf_token'] ?? null)) {
+        $flashError = 'Token de seguridad inválido. Recargue la página.';
+    } elseif (isJefa($user)) {
+        http_response_code(403);
+        exit('El perfil de Jefa de Admisión es solo de revisión y verificación.');
+    } else {
+        $postId = (int) ($_POST['postulacion_id'] ?? 0);
+        $stT = $pdo->prepare('SELECT * FROM postulaciones WHERE id = :id LIMIT 1');
+        $stT->execute([':id' => $postId]);
+        $tPost = $stT->fetch();
+        if (!$tPost) {
+            $flashError = 'Postulación no encontrada.';
+        } elseif (!canManagePostulacion($user, $tPost)) {
+            http_response_code(403);
+            exit('No tiene permisos para modificar esta postulación.');
+        } else {
+            if ($tPost['estado'] === 'no_continua') {
+                $tPost['estado'] = 'pendiente_revision';
+                $nuevoEst = calcularEstadoAutomatico($tPost);
+                $pdo->prepare('UPDATE postulaciones SET estado = :est WHERE id = :id')->execute([':est' => $nuevoEst, ':id' => $postId]);
+                $flashSuccess = "Postulante {$tPost['postulante_nombres']} {$tPost['postulante_apellidos']} reactivado en el proceso.";
+            } else {
+                $pdo->prepare("UPDATE postulaciones SET estado = 'no_continua' WHERE id = :id")->execute([':id' => $postId]);
+                $flashSuccess = "Postulante {$tPost['postulante_nombres']} {$tPost['postulante_apellidos']} movido a 'Decidieron no continuar'.";
+            }
+        }
+    }
+}
+
+// Eliminar postulante (exclusivo del Super Administrador)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete_postulacion') {
+    if (!verifyCsrf($_POST['csrf_token'] ?? null)) {
+        $flashError = 'Token de seguridad inválido. Recargue la página.';
+    } elseif (!isSuperAdmin($user)) {
+        http_response_code(403);
+        exit('Solo el Super Administrador puede eliminar postulantes.');
+    } else {
+        $delId = (int) ($_POST['postulacion_id'] ?? 0);
+        if ($delId > 0) {
+            $stDelInfo = $pdo->prepare('SELECT codigo_seguimiento, postulante_nombres, postulante_apellidos FROM postulaciones WHERE id = :id LIMIT 1');
+            $stDelInfo->execute([':id' => $delId]);
+            $delInfo = $stDelInfo->fetch();
+            if ($delInfo) {
+                $pdo->prepare('DELETE FROM postulaciones WHERE id = :id')->execute([':id' => $delId]);
+                $flashSuccess = "Postulante {$delInfo['postulante_nombres']} {$delInfo['postulante_apellidos']} ({$delInfo['codigo_seguimiento']}) eliminado del sistema.";
+            } else {
+                $flashError = 'Postulación no encontrada.';
+            }
+        }
+    }
+}
+
 // Guardar agenda desde el modal del calendario
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_schedule') {
     if (!verifyCsrf($_POST['csrf_token'] ?? null)) {
@@ -20,7 +74,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
         exit('El perfil de Jefa de Admisión es solo de revisión y verificación.');
     } else {
         $postId = (int) ($_POST['postulacion_id'] ?? 0);
-        $stmtTarget = $pdo->prepare('SELECT id, asesora_id, nivel_postulacion, grado_postulacion, estado FROM postulaciones WHERE id = :id LIMIT 1');
+        $stmtTarget = $pdo->prepare(
+            'SELECT id, asesora_id, nivel_postulacion, grado_postulacion, estado,
+                    entrevista_centria_fecha, entrevista_centria_hora, entrevista_centria_hora_fin, entrevista_centria_estado,
+                    experiencia_examen_fecha, experiencia_examen_hora, experiencia_examen_hora_fin, experiencia_examen_estado
+             FROM postulaciones WHERE id = :id LIMIT 1'
+        );
         $stmtTarget->execute([':id' => $postId]);
         $targetPost = $stmtTarget->fetch();
 
@@ -78,12 +137,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
                 } elseif (!$pedCheck['available']) {
                     $flashError = $pedCheck['reason'] . ' Elija otro horario disponible en Agenda Pedagógica.';
                 } else {
-                    if (!in_array($ecEstado, $validCitaEstados, true)) $ecEstado = 'pendiente';
-                    if (!in_array($eeEstado, $validCitaEstados, true)) $eeEstado = 'pendiente';
+                    // Cambio 100% automático del estado de cada cita según fecha y horario
+                    $ecHoraNorm    = normalizeTimeStr($ecHora);
+                    $ecHoraFinNorm = normalizeTimeStr($ecHoraFin);
+                    if ($ecFecha === '') {
+                        $ecEstado = 'pendiente';
+                    } elseif (empty($targetPost['entrevista_centria_fecha'])) {
+                        $ecEstado = 'programada';
+                    } elseif (
+                        $ecFecha !== (string) $targetPost['entrevista_centria_fecha']
+                        || $ecHoraNorm !== $targetPost['entrevista_centria_hora']
+                        || $ecHoraFinNorm !== $targetPost['entrevista_centria_hora_fin']
+                    ) {
+                        $ecEstado = 'reprogramada';
+                    } else {
+                        $ecEstado = (string) ($targetPost['entrevista_centria_estado'] ?: 'programada');
+                        if (!in_array($ecEstado, $validCitaEstados, true) || $ecEstado === 'pendiente') {
+                            $ecEstado = 'programada';
+                        }
+                    }
 
-                    if ($ecFecha !== '' && $ecEstado === 'pendiente') $ecEstado = 'programada';
-                    if ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '' && $eeEstado === 'pendiente') {
+                    $eeHoraNorm    = normalizeTimeStr($eeHora);
+                    $eeHoraFinNorm = normalizeTimeStr($eeHoraFin);
+                    if (!$flujoPost['requiere_experiencia_examen'] || $eeFecha === '') {
+                        $eeEstado = 'pendiente';
+                    } elseif (empty($targetPost['experiencia_examen_fecha'])) {
                         $eeEstado = 'programada';
+                    } elseif (
+                        $eeFecha !== (string) $targetPost['experiencia_examen_fecha']
+                        || $eeHoraNorm !== $targetPost['experiencia_examen_hora']
+                        || $eeHoraFinNorm !== $targetPost['experiencia_examen_hora_fin']
+                    ) {
+                        $eeEstado = 'reprogramada';
+                    } else {
+                        $eeEstado = (string) ($targetPost['experiencia_examen_estado'] ?: 'programada');
+                        if (!in_array($eeEstado, $validCitaEstados, true) || $eeEstado === 'pendiente') {
+                            $eeEstado = 'programada';
+                        }
                     }
 
                     $nuevoEstadoGeneral = calcularEstadoAutomatico([
@@ -134,7 +224,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
     }
 }
 
-// Filtros
+// Filtros y separación por etapa del proceso
+$grupo         = trim((string) ($_GET['grupo'] ?? 'en_camino'));
+if (!in_array($grupo, ['en_camino', 'finalizados', 'no_continua', 'todos'], true)) {
+    $grupo = 'en_camino';
+}
 $filtroEstado  = trim((string) ($_GET['estado'] ?? ''));
 $filtroNivel   = trim((string) ($_GET['nivel'] ?? ''));
 $filtroAsesora = (int) ($_GET['asesora_id'] ?? 0);
@@ -152,9 +246,15 @@ if (isAsesora($user)) {
     $params[':filtro_asesora'] = $filtroAsesora;
 }
 
-if ($filtroEstado !== '' && in_array($filtroEstado, ['pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'aprobado', 'rechazado'], true)) {
+if ($filtroEstado !== '' && in_array($filtroEstado, ['pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'comite_admision', 'aprobado', 'rechazado', 'no_continua'], true)) {
     $where[] = 'p.estado = :estado';
     $params[':estado'] = $filtroEstado;
+} elseif ($grupo === 'en_camino') {
+    $where[] = "p.estado IN ('pendiente_revision', 'en_proceso', 'observado', 'evaluacion_completa', 'comite_admision')";
+} elseif ($grupo === 'finalizados') {
+    $where[] = "p.estado IN ('aprobado', 'rechazado')";
+} elseif ($grupo === 'no_continua') {
+    $where[] = "p.estado = 'no_continua'";
 }
 
 if ($filtroNivel !== '' && in_array($filtroNivel, ['Inicial', 'Primaria', 'Secundaria'], true)) {
@@ -233,7 +333,10 @@ $statsSql = "SELECT
                 SUM(estado = 'en_proceso') AS en_proceso,
                 SUM(estado = 'observado') AS observados,
                 SUM(estado = 'evaluacion_completa') AS eval_completa,
-                SUM(estado = 'aprobado') AS aprobados
+                SUM(estado = 'aprobado') AS aprobados,
+                SUM(estado IN ('pendiente_revision','en_proceso','observado','evaluacion_completa','comite_admision')) AS grp_en_camino,
+                SUM(estado IN ('aprobado','rechazado')) AS grp_finalizados,
+                SUM(estado = 'no_continua') AS grp_no_continua
              FROM postulaciones {$statsWhere}";
 $stmtStats = $pdo->prepare($statsSql);
 if (isAsesora($user)) {
@@ -298,7 +401,7 @@ if (!empty($user['codigo_referido'])) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/panel.css?v=3">
+    <link rel="stylesheet" href="assets/css/panel.css?v=4">
 </head>
 <body>
     <?php require __DIR__ . '/includes/navbar.php'; ?>
@@ -423,7 +526,31 @@ if (!empty($user['codigo_referido'])) {
 
         <!-- Filtros y tabla -->
         <section class="card">
+            <?php
+            $baseTabQs = http_build_query(array_filter([
+                'q'          => $busqueda,
+                'nivel'      => $filtroNivel,
+                'asesora_id' => $filtroAsesora > 0 ? $filtroAsesora : null,
+            ], static fn($v) => $v !== null && $v !== ''));
+            $tabHref = static fn(string $g) => 'panel.php?grupo=' . urlencode($g) . ($baseTabQs !== '' ? '&' . $baseTabQs : '');
+            ?>
+            <div class="modal-tabs" style="margin-bottom:16px;">
+                <a href="<?= htmlspecialchars($tabHref('en_camino')) ?>" class="modal-tab-btn <?= ($grupo === 'en_camino' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
+                    En camino <span class="badge badge-process" style="margin-left:4px;"><?= (int) ($stats['grp_en_camino'] ?? 0) ?></span>
+                </a>
+                <a href="<?= htmlspecialchars($tabHref('finalizados')) ?>" class="modal-tab-btn <?= ($grupo === 'finalizados' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
+                    Terminaron el proceso <span class="badge badge-approved" style="margin-left:4px;"><?= (int) ($stats['grp_finalizados'] ?? 0) ?></span>
+                </a>
+                <a href="<?= htmlspecialchars($tabHref('no_continua')) ?>" class="modal-tab-btn <?= ($grupo === 'no_continua' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
+                    Decidieron no continuar <span class="badge badge-rejected" style="margin-left:4px;"><?= (int) ($stats['grp_no_continua'] ?? 0) ?></span>
+                </a>
+                <a href="<?= htmlspecialchars($tabHref('todos')) ?>" class="modal-tab-btn <?= ($grupo === 'todos' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
+                    Todos <span class="badge badge-pending" style="margin-left:4px;"><?= (int) ($stats['total'] ?? 0) ?></span>
+                </a>
+            </div>
+
             <form method="GET" action="panel.php" class="filters-bar">
+                <input type="hidden" name="grupo" value="<?= htmlspecialchars($grupo) ?>">
                 <div class="filter-group" style="flex: 1.5;">
                     <label for="q">Buscar postulante, apoderado, DNI o código</label>
                     <input type="text" id="q" name="q" class="form-control" value="<?= htmlspecialchars($busqueda) ?>" placeholder="Ej. Mateo, CS-2026, 78451236...">
@@ -440,6 +567,7 @@ if (!empty($user['codigo_referido'])) {
                         <option value="comite_admision" <?= $filtroEstado === 'comite_admision' ? 'selected' : '' ?>>En Comité de Admisión</option>
                         <option value="aprobado" <?= $filtroEstado === 'aprobado' ? 'selected' : '' ?>>Aprobado</option>
                         <option value="rechazado" <?= $filtroEstado === 'rechazado' ? 'selected' : '' ?>>Rechazado</option>
+                        <option value="no_continua" <?= $filtroEstado === 'no_continua' ? 'selected' : '' ?>>Decidió no continuar</option>
                     </select>
                 </div>
 
@@ -550,6 +678,7 @@ if (!empty($user['codigo_referido'])) {
                                                 aria-label="Agendar citas"
                                                 data-id="<?= (int) $row['id'] ?>"
                                                 data-postulante="<?= htmlspecialchars($row['postulante_nombres'] . ' ' . $row['postulante_apellidos']) ?>"
+                                                data-nivel="<?= htmlspecialchars($row['nivel_postulacion']) ?>"
                                                 data-grado="<?= htmlspecialchars($row['nivel_postulacion'] . ' - ' . $row['grado_postulacion']) ?>"
                                                 data-rango="<?= htmlspecialchars($flujoRow['rango']) ?>"
                                                 data-tipo-entrevista="<?= htmlspecialchars($flujoRow['tipo_entrevista']) ?>"
@@ -612,6 +741,45 @@ if (!empty($user['codigo_referido'])) {
                                                     </svg>
                                                 </a>
                                             <?php endif; ?>
+                                            <?php if (!isJefa($user) && !in_array($row['estado'], ['aprobado', 'rechazado'], true)): ?>
+                                                <form method="POST" action="panel.php?grupo=<?= urlencode($grupo) ?>" style="display:inline; margin:0;" onsubmit="return confirm('<?= $row['estado'] === 'no_continua' ? '¿Reactivar a este postulante en el proceso?' : '¿Marcar que este postulante decidió no continuar con el proceso?' ?>');">
+                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                                                    <input type="hidden" name="action" value="toggle_no_continua">
+                                                    <input type="hidden" name="postulacion_id" value="<?= (int) $row['id'] ?>">
+                                                    <?php if ($row['estado'] === 'no_continua'): ?>
+                                                        <button type="submit" class="btn-icon-eye" style="background:#dcfce7; color:#15803d; border-color:#bbf7d0;" title="Reactivar postulante en el proceso" aria-label="Reactivar postulante">
+                                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                                <polyline points="1 4 1 10 7 10"/>
+                                                                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+                                                            </svg>
+                                                        </button>
+                                                    <?php else: ?>
+                                                        <button type="submit" class="btn-icon-eye" style="background:#fff7ed; color:#c2410c; border-color:#fed7aa;" title="Marcar: Decidió no continuar" aria-label="No continúa">
+                                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                                <circle cx="12" cy="12" r="10"/>
+                                                                <line x1="15" y1="9" x2="9" y2="15"/>
+                                                                <line x1="9" y1="9" x2="15" y2="15"/>
+                                                            </svg>
+                                                        </button>
+                                                    <?php endif; ?>
+                                                </form>
+                                            <?php endif; ?>
+                                            <?php if (isSuperAdmin($user)): ?>
+                                                <form method="POST" action="panel.php" style="display:inline; margin:0;" onsubmit="return confirm('¿Eliminar permanentemente al postulante <?= htmlspecialchars(addslashes($row['postulante_nombres'] . ' ' . $row['postulante_apellidos'])) ?> (<?= htmlspecialchars($row['codigo_seguimiento']) ?>) y todas sus evaluaciones?');">
+                                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                                                    <input type="hidden" name="action" value="delete_postulacion">
+                                                    <input type="hidden" name="postulacion_id" value="<?= (int) $row['id'] ?>">
+                                                    <button type="submit" class="btn-icon-eye" style="background:#fee2e2; color:#dc2626; border-color:#fecaca;" title="Eliminar postulante (Solo Admin)" aria-label="Eliminar postulante">
+                                                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                            <polyline points="3 6 5 6 21 6"/>
+                                                            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+                                                            <path d="M10 11v6"/>
+                                                            <path d="M14 11v6"/>
+                                                            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+                                                        </svg>
+                                                    </button>
+                                                </form>
+                                            <?php endif; ?>
                                         </div>
                                     </td>
                                 </tr>
@@ -649,46 +817,32 @@ if (!empty($user['codigo_referido'])) {
                         </button>
                     </div>
 
-                    <?php $slotsInicio = getMediaHoraSlots('08:00', '17:30'); $slotsFin = getMediaHoraSlots('08:30', '18:00'); ?>
+                    <?php $slotsInicio = getMediaHoraSlots('08:00', '17:45'); $slotsFin = getMediaHoraSlots('08:15', '18:00'); ?>
 
                     <!-- TAB 1: Entrevista Centria -->
                     <div class="modal-tab-panel active" id="tabCentria">
                         <div class="schedule-step-card">
                             <div class="schedule-step-head">
                                 <span class="schedule-step-title"><span class="step-num">Día 1</span> <span id="modalEntrevistaTitle">Entrevista (Centria)</span></span>
+                                <span class="badge badge-pending" id="m_ec_estado_badge" title="Estado calculado automáticamente">Pendiente de agendar</span>
                             </div>
                             <div class="schedule-fields">
-                                <div>
-                                    <label for="m_ec_fecha">Día de entrevista Centria</label>
-                                    <input type="date" id="m_ec_fecha" name="entrevista_centria_fecha" class="form-control">
-                                </div>
-                                <div>
-                                    <label for="m_ec_estado">Estado</label>
-                                    <select id="m_ec_estado" name="entrevista_centria_estado" class="form-control">
-                                        <option value="pendiente">Pendiente de agendar</option>
-                                        <option value="programada">Programada</option>
-                                        <option value="realizada">Realizada</option>
-                                        <option value="reprogramada">Reprogramada</option>
-                                        <option value="no_asistio">No asistió</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label for="m_ec_hora">Hora inicio</label>
-                                    <select id="m_ec_hora" name="entrevista_centria_hora" class="form-control">
-                                        <option value="">--</option>
-                                        <?php foreach ($slotsInicio as $sl): ?>
-                                            <option value="<?= $sl ?>"><?= $sl ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label for="m_ec_hora_fin">Hora fin</label>
-                                    <select id="m_ec_hora_fin" name="entrevista_centria_hora_fin" class="form-control">
-                                        <option value="">--</option>
-                                        <?php foreach ($slotsFin as $sl): ?>
-                                            <option value="<?= $sl ?>"><?= $sl ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
+                                <div class="full">
+                                    <label for="m_ec_fecha_display">Día de entrevista Centria</label>
+                                    <div class="cs-date-field" data-datepicker-for="m_ec_fecha">
+                                        <input type="text" id="m_ec_fecha_display" class="form-control" placeholder="Seleccione una fecha (dd/mm/aaaa)" readonly>
+                                        <span class="cs-date-icon">
+                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                                                <line x1="16" y1="2" x2="16" y2="6"/>
+                                                <line x1="8" y1="2" x2="8" y2="6"/>
+                                                <line x1="3" y1="10" x2="21" y2="10"/>
+                                            </svg>
+                                        </span>
+                                    </div>
+                                    <input type="hidden" id="m_ec_fecha" name="entrevista_centria_fecha" value="">
+                                    <input type="hidden" id="m_ec_hora" name="entrevista_centria_hora" value="">
+                                    <input type="hidden" id="m_ec_hora_fin" name="entrevista_centria_hora_fin" value="">
                                 </div>
                                 <div class="full">
                                     <label for="m_ec_notas">Observaciones</label>
@@ -699,8 +853,11 @@ if (!empty($user['codigo_referido'])) {
                             <!-- Disponibilidad en vivo de Centria para el día elegido -->
                             <div class="centria-slots-box" id="centriaSlotsBox">
                                 <div class="centria-slots-title">
-                                    <span>Disponibilidad de Centria (clic para elegir)</span>
+                                    <span>Horario disponible <strong id="ecHorarioResumen" style="color:var(--cs-blue); font-weight:800; margin-left:4px;"></strong></span>
                                     <a href="agenda_general.php" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem; color:var(--cs-blue); text-decoration:none;">Ver semana ↗</a>
+                                </div>
+                                <div style="font-size:0.72rem; color:var(--cs-text-muted); margin-bottom:8px;">
+                                    Clic en 1 cuadro (15 min) o en un segundo cuadro para elegir un rango más largo (30 min, 45 min, 1 h, etc.).
                                 </div>
                                 <div id="centriaDaySlotsGrid" style="font-size:0.78rem; color:var(--cs-text-muted);">
                                     Seleccione un día para ver los horarios disponibles de Centria.
@@ -714,43 +871,43 @@ if (!empty($user['codigo_referido'])) {
                         <div class="schedule-step-card" id="modalEeCard">
                             <div class="schedule-step-head">
                                 <span class="schedule-step-title"><span class="step-num" style="background:var(--cs-teal);">Día 2</span> Experiencia en aula y examen de conocimientos</span>
+                                <span class="badge badge-pending" id="m_ee_estado_badge" title="Estado calculado automáticamente">Pendiente de agendar</span>
                             </div>
                             <div class="schedule-fields">
-                                <div>
-                                    <label for="m_ee_fecha">Día (otro día distinto a Centria)</label>
-                                    <input type="date" id="m_ee_fecha" name="experiencia_examen_fecha" class="form-control">
-                                </div>
-                                <div>
-                                    <label for="m_ee_estado">Estado</label>
-                                    <select id="m_ee_estado" name="experiencia_examen_estado" class="form-control">
-                                        <option value="pendiente">Pendiente de agendar</option>
-                                        <option value="programada">Programada</option>
-                                        <option value="realizada">Realizada</option>
-                                        <option value="reprogramada">Reprogramada</option>
-                                        <option value="no_asistio">No asistió</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label for="m_ee_hora">Hora inicio</label>
-                                    <select id="m_ee_hora" name="experiencia_examen_hora" class="form-control">
-                                        <option value="">--</option>
-                                        <?php foreach ($slotsInicio as $sl): ?>
-                                            <option value="<?= $sl ?>"><?= $sl ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label for="m_ee_hora_fin">Hora fin</label>
-                                    <select id="m_ee_hora_fin" name="experiencia_examen_hora_fin" class="form-control">
-                                        <option value="">--</option>
-                                        <?php foreach ($slotsFin as $sl): ?>
-                                            <option value="<?= $sl ?>"><?= $sl ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
+                                <div class="full">
+                                    <label for="m_ee_fecha_display">Día (otro día distinto a Centria)</label>
+                                    <div class="cs-date-field" data-datepicker-for="m_ee_fecha">
+                                        <input type="text" id="m_ee_fecha_display" class="form-control" placeholder="Seleccione una fecha (dd/mm/aaaa)" readonly>
+                                        <span class="cs-date-icon">
+                                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                                                <line x1="16" y1="2" x2="16" y2="6"/>
+                                                <line x1="8" y1="2" x2="8" y2="6"/>
+                                                <line x1="3" y1="10" x2="21" y2="10"/>
+                                            </svg>
+                                        </span>
+                                    </div>
+                                    <input type="hidden" id="m_ee_fecha" name="experiencia_examen_fecha" value="">
+                                    <input type="hidden" id="m_ee_hora" name="experiencia_examen_hora" value="">
+                                    <input type="hidden" id="m_ee_hora_fin" name="experiencia_examen_hora_fin" value="">
                                 </div>
                                 <div class="full">
                                     <label for="m_ee_notas">Observaciones</label>
                                     <input type="text" id="m_ee_notas" name="experiencia_examen_notas" class="form-control" placeholder="Ej. Aula asignada o resultado">
+                                </div>
+                            </div>
+
+                            <!-- Disponibilidad en vivo del Área Pedagógica para el día elegido -->
+                            <div class="centria-slots-box" id="pedSlotsBox">
+                                <div class="centria-slots-title">
+                                    <span>Horario disponible <strong id="eeHorarioResumen" style="color:var(--cs-teal); font-weight:800; margin-left:4px;"></strong></span>
+                                    <a href="agenda_general.php" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem; color:var(--cs-blue); text-decoration:none;">Ver semana ↗</a>
+                                </div>
+                                <div style="font-size:0.72rem; color:var(--cs-text-muted); margin-bottom:8px;">
+                                    Clic en 1 cuadro (15 min) o en un segundo cuadro para elegir un rango más largo (30 min, 45 min, 1 h, etc.).
+                                </div>
+                                <div id="pedDaySlotsGrid" style="font-size:0.78rem; color:var(--cs-text-muted);">
+                                    Seleccione un día para ver los horarios disponibles del Área Pedagógica.
                                 </div>
                             </div>
                         </div>
@@ -795,7 +952,9 @@ if (!empty($user['codigo_referido'])) {
         const eeCard = document.getElementById('modalEeCard');
         const tabEeBtn = document.getElementById('tabEeBtn');
         const slotsGrid = document.getElementById('centriaDaySlotsGrid');
+        const pedSlotsGrid = document.getElementById('pedDaySlotsGrid');
         let currentPostulacionId = '';
+        let currentPostulacionNivel = 'Primaria';
 
         function activateScheduleTab(targetId) {
             document.querySelectorAll('#scheduleModalTabs .modal-tab-btn').forEach((b) => {
@@ -822,18 +981,273 @@ if (!empty($user['codigo_referido'])) {
 
         function syncMinEvalDate() {
             if (!ecFecha.value) {
-                eeFecha.removeAttribute('min');
+                eeFecha.dataset.minDate = '';
                 return;
             }
             const d = new Date(ecFecha.value + 'T00:00:00');
             d.setDate(d.getDate() + 1);
-            eeFecha.min = d.toISOString().split('T')[0];
+            eeFecha.dataset.minDate = d.toISOString().split('T')[0];
         }
+
+        // Calendario moderno personalizado (se abre al hacer clic en cualquier parte del campo)
+        const PERU_HOLIDAYS = <?= json_encode(
+            getPeruHolidaysForYear((int) date('Y')) + getPeruHolidaysForYear((int) date('Y') + 1),
+            JSON_UNESCAPED_UNICODE
+        ) ?>;
+
+        const dpPopover = document.createElement('div');
+        dpPopover.className = 'cs-dp-popover';
+        dpPopover.innerHTML = `
+            <div class="cs-dp-header">
+                <button type="button" class="cs-dp-nav-btn" data-dp-prev aria-label="Mes anterior">&lsaquo;</button>
+                <span class="cs-dp-title" data-dp-title></span>
+                <button type="button" class="cs-dp-nav-btn" data-dp-next aria-label="Mes siguiente">&rsaquo;</button>
+            </div>
+            <div class="cs-dp-weekdays">
+                <span>Lu</span><span>Ma</span><span>Mi</span><span>Ju</span><span>Vi</span><span>Sá</span><span>Do</span>
+            </div>
+            <div class="cs-dp-days" data-dp-days></div>
+            <div class="cs-dp-footer">
+                <button type="button" class="cs-dp-foot-btn" data-dp-today>Hoy</button>
+                <button type="button" class="cs-dp-foot-btn is-clear" data-dp-clear>Quitar fecha</button>
+            </div>
+        `;
+        document.body.appendChild(dpPopover);
+
+        const dpTitleEl = dpPopover.querySelector('[data-dp-title]');
+        const dpDaysEl  = dpPopover.querySelector('[data-dp-days]');
+        const MESES_ES  = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+        let dpTargetInput = null;
+        let dpTargetTrigger = null;
+        let dpViewYear = new Date().getFullYear();
+        let dpViewMonth = new Date().getMonth();
+
+        function formatIsoToDisplay(iso) {
+            if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+            const [y, m, d] = iso.split('-');
+            return `${d}/${m}/${y}`;
+        }
+
+        function syncDateDisplay(hiddenInput) {
+            const disp = document.getElementById(hiddenInput.id + '_display');
+            if (disp) disp.value = formatIsoToDisplay(hiddenInput.value);
+        }
+
+        function renderDpCalendar() {
+            if (!dpTargetInput) return;
+            dpTitleEl.textContent = `${MESES_ES[dpViewMonth]} ${dpViewYear}`;
+            dpDaysEl.innerHTML = '';
+
+            const firstDay = new Date(dpViewYear, dpViewMonth, 1);
+            const startDow = (firstDay.getDay() + 6) % 7; // 0=Lunes .. 6=Domingo
+            const daysInMonth = new Date(dpViewYear, dpViewMonth + 1, 0).getDate();
+            const todayIso = new Date().toISOString().split('T')[0];
+            const minIso = dpTargetInput.dataset.minDate || '';
+            const selectedIso = dpTargetInput.value || '';
+
+            for (let i = 0; i < startDow; i++) {
+                const empty = document.createElement('span');
+                dpDaysEl.appendChild(empty);
+            }
+
+            for (let d = 1; d <= daysInMonth; d++) {
+                const iso = `${dpViewYear}-${String(dpViewMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'cs-dp-day';
+                btn.textContent = String(d);
+                if (iso === todayIso) btn.classList.add('is-today');
+                if (iso === selectedIso) btn.classList.add('is-selected');
+                if (PERU_HOLIDAYS[iso]) {
+                    btn.classList.add('is-holiday');
+                    btn.title = `Feriado: ${PERU_HOLIDAYS[iso]}`;
+                }
+                if (minIso && iso < minIso) {
+                    btn.disabled = true;
+                }
+                btn.addEventListener('click', () => {
+                    dpTargetInput.value = iso;
+                    syncDateDisplay(dpTargetInput);
+                    dpTargetInput.dispatchEvent(new Event('change'));
+                    closeDpPopover();
+                });
+                dpDaysEl.appendChild(btn);
+            }
+        }
+
+        function openDpPopover(triggerEl, hiddenInput) {
+            if (IS_READONLY_JEFA) return;
+            dpTargetInput = hiddenInput;
+            dpTargetTrigger = triggerEl;
+            const baseIso = hiddenInput.value || hiddenInput.dataset.minDate || new Date().toISOString().split('T')[0];
+            const [y, m] = baseIso.split('-').map(Number);
+            dpViewYear = y;
+            dpViewMonth = m - 1;
+            renderDpCalendar();
+
+            const rect = triggerEl.getBoundingClientRect();
+            const popH = 315;
+            const spaceBelow = window.innerHeight - rect.bottom;
+            const top = spaceBelow >= popH ? (rect.bottom + 6) : Math.max(12, rect.top - popH - 6);
+            const left = Math.min(window.innerWidth - 312, Math.max(12, rect.left));
+            dpPopover.style.top = `${top}px`;
+            dpPopover.style.left = `${left}px`;
+            dpPopover.classList.add('open');
+        }
+
+        function closeDpPopover() {
+            dpPopover.classList.remove('open');
+            dpTargetInput = null;
+            dpTargetTrigger = null;
+        }
+
+        dpPopover.querySelector('[data-dp-prev]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            dpViewMonth--;
+            if (dpViewMonth < 0) { dpViewMonth = 11; dpViewYear--; }
+            renderDpCalendar();
+        });
+        dpPopover.querySelector('[data-dp-next]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            dpViewMonth++;
+            if (dpViewMonth > 11) { dpViewMonth = 0; dpViewYear++; }
+            renderDpCalendar();
+        });
+        dpPopover.querySelector('[data-dp-today]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!dpTargetInput) return;
+            const todayIso = new Date().toISOString().split('T')[0];
+            const minIso = dpTargetInput.dataset.minDate || '';
+            if (minIso && todayIso < minIso) return;
+            dpTargetInput.value = todayIso;
+            syncDateDisplay(dpTargetInput);
+            dpTargetInput.dispatchEvent(new Event('change'));
+            closeDpPopover();
+        });
+        dpPopover.querySelector('[data-dp-clear]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!dpTargetInput) return;
+            dpTargetInput.value = '';
+            syncDateDisplay(dpTargetInput);
+            dpTargetInput.dispatchEvent(new Event('change'));
+            closeDpPopover();
+        });
+
+        document.querySelectorAll('.cs-date-field').forEach((wrapEl) => {
+            const targetId = wrapEl.dataset.datepickerFor;
+            const hiddenInput = document.getElementById(targetId);
+            if (!hiddenInput) return;
+            wrapEl.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (dpPopover.classList.contains('open') && dpTargetInput === hiddenInput) {
+                    closeDpPopover();
+                } else {
+                    openDpPopover(wrapEl, hiddenInput);
+                }
+            });
+        });
+
+        document.addEventListener('click', (e) => {
+            if (dpPopover.classList.contains('open') && !dpPopover.contains(e.target) && (!dpTargetTrigger || !dpTargetTrigger.contains(e.target))) {
+                closeDpPopover();
+            }
+        });
 
         function add30Min(hhmm) {
             const [h, m] = hhmm.split(':').map(Number);
-            const tot = h * 60 + m + 30;
+            const tot = h * 60 + m + 15;
             return `${String(Math.floor(tot / 60)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
+        }
+
+        function renderAvailabilityGrid(containerEl, data, horaInput, horaFinInput, onChanged) {
+            const frag = document.createDocumentFragment();
+            if (data.holiday) {
+                const banner = document.createElement('div');
+                if (data.holiday.liberado) {
+                    banner.className = 'holiday-banner-inline is-liberated';
+                    banner.textContent = `Feriado (${data.holiday.nombre}) — Día liberado por la gestora de Centria.`;
+                } else {
+                    banner.className = 'holiday-banner-inline';
+                    banner.textContent = `Feriado: ${data.holiday.nombre} — Todo el día bloqueado automáticamente.`;
+                }
+                frag.appendChild(banner);
+            }
+
+            let rangeAnchorIdx = null;
+            const slotBtns = [];
+
+            function highlightSelectedSlots() {
+                const ini = horaInput.value || '';
+                const fin = horaFinInput.value || (ini ? add30Min(ini) : '');
+                slotBtns.forEach((btnEl, i) => {
+                    const s = data.slots[i];
+                    const inRange = Boolean(ini && fin && s.available && s.hora >= ini && s.hora < fin);
+                    btnEl.classList.toggle('is-selected', inRange);
+                });
+            }
+
+            const wrap = document.createElement('div');
+            wrap.className = 'slot-pills-grid';
+            data.slots.forEach((s, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `slot-pill-btn is-${s.status}`;
+                const labelRango = `${s.hora} - ${s.hora_fin}`;
+                if (s.status === 'disponible') {
+                    btn.innerHTML = `${labelRango}<br><span style="font-weight:600;font-size:0.64rem;">Disponible</span>`;
+                    if (!IS_READONLY_JEFA) {
+                        btn.addEventListener('click', () => {
+                            clearModalError();
+                            const selectedNow = slotBtns.filter((b) => b.classList.contains('is-selected')).length;
+
+                            if (rangeAnchorIdx !== null && selectedNow === 1 && idx !== rangeAnchorIdx) {
+                                const lo = Math.min(rangeAnchorIdx, idx);
+                                const hi = Math.max(rangeAnchorIdx, idx);
+                                let allFree = true;
+                                for (let k = lo; k <= hi; k++) {
+                                    if (!data.slots[k] || !data.slots[k].available) {
+                                        allFree = false;
+                                        break;
+                                    }
+                                }
+                                if (allFree) {
+                                    horaInput.value = data.slots[lo].hora;
+                                    horaFinInput.value = data.slots[hi].hora_fin;
+                                    rangeAnchorIdx = null;
+                                    highlightSelectedSlots();
+                                    onChanged();
+                                    return;
+                                }
+                                showModalError('No se puede seleccionar ese rango porque hay un horario no disponible en medio.');
+                            }
+
+                            horaInput.value = s.hora;
+                            horaFinInput.value = s.hora_fin;
+                            rangeAnchorIdx = idx;
+                            highlightSelectedSlots();
+                            onChanged();
+                        });
+                    }
+                } else if (s.status === 'copado') {
+                    btn.disabled = true;
+                    btn.title = s.reason;
+                    btn.innerHTML = `${labelRango}<br><span style="font-weight:500;font-size:0.64rem;">No disponible</span>`;
+                } else if (s.status === 'feriado') {
+                    btn.disabled = true;
+                    btn.title = s.reason;
+                    btn.innerHTML = `${labelRango}<br><span style="font-weight:500;font-size:0.64rem;">Feriado</span>`;
+                } else {
+                    btn.disabled = true;
+                    btn.title = s.reason;
+                    btn.innerHTML = `${labelRango}<br><span style="font-weight:500;font-size:0.64rem;">Bloqueado</span>`;
+                }
+                slotBtns.push(btn);
+                wrap.appendChild(btn);
+            });
+            highlightSelectedSlots();
+            frag.appendChild(wrap);
+            containerEl.innerHTML = '';
+            containerEl.appendChild(frag);
         }
 
         async function loadCentriaDayAvailability(fechaStr) {
@@ -850,72 +1264,103 @@ if (!empty($user['codigo_referido'])) {
                     slotsGrid.innerHTML = '<span style="color:var(--cs-danger);">No se pudo cargar la disponibilidad.</span>';
                     return;
                 }
-
-                const frag = document.createDocumentFragment();
-                if (data.holiday) {
-                    const banner = document.createElement('div');
-                    if (data.holiday.liberado) {
-                        banner.className = 'holiday-banner-inline is-liberated';
-                        banner.textContent = `Feriado (${data.holiday.nombre}) — Día liberado por la gestora de Centria.`;
-                    } else {
-                        banner.className = 'holiday-banner-inline';
-                        banner.textContent = `Feriado: ${data.holiday.nombre} — Todo el día bloqueado automáticamente (solo Centria puede liberarlo).`;
-                    }
-                    frag.appendChild(banner);
-                }
-
-                const wrap = document.createElement('div');
-                wrap.className = 'slot-pills-grid';
-                data.slots.forEach((s) => {
-                    const btn = document.createElement('button');
-                    btn.type = 'button';
-                    btn.className = `slot-pill-btn is-${s.status}`;
-                    if (s.available && ecHora.value === s.hora) {
-                        btn.classList.add('is-selected');
-                    }
-                    if (s.status === 'disponible') {
-                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">${s.libres} libre(s)</span>`;
-                        if (!IS_READONLY_JEFA) {
-                            btn.addEventListener('click', () => {
-                                ecHora.value = s.hora;
-                                ecHoraFin.value = s.hora_fin;
-                                wrap.querySelectorAll('.slot-pill-btn').forEach((b) => b.classList.remove('is-selected'));
-                                btn.classList.add('is-selected');
-                                clearModalError();
-                            });
-                        }
-                    } else if (s.status === 'copado') {
-                        btn.disabled = true;
-                        btn.title = s.reason;
-                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">Copado</span>`;
-                    } else if (s.status === 'feriado') {
-                        btn.disabled = true;
-                        btn.title = s.reason;
-                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">Feriado</span>`;
-                    } else {
-                        btn.disabled = true;
-                        btn.title = s.reason;
-                        btn.innerHTML = `${s.hora}<br><span style="font-weight:500;font-size:0.66rem;">Bloqueado</span>`;
-                    }
-                    wrap.appendChild(btn);
-                });
-                frag.appendChild(wrap);
-                slotsGrid.innerHTML = '';
-                slotsGrid.appendChild(frag);
+                renderAvailabilityGrid(slotsGrid, data, ecHora, ecHoraFin, syncEcEstadoBadge);
             } catch {
                 slotsGrid.innerHTML = '<span style="color:var(--cs-danger);">Error al consultar disponibilidad.</span>';
             }
         }
 
+        async function loadPedagogicoDayAvailability(fechaStr) {
+            if (!pedSlotsGrid) return;
+            if (!fechaStr) {
+                pedSlotsGrid.innerHTML = '<span style="color:var(--cs-text-muted);">Seleccione un día para ver los horarios disponibles del Área Pedagógica.</span>';
+                return;
+            }
+            pedSlotsGrid.innerHTML = '<span style="color:var(--cs-text-muted);">Consultando disponibilidad del Área Pedagógica...</span>';
+            try {
+                const res = await fetch(`api_pedagogico_disponibilidad.php?fecha=${encodeURIComponent(fechaStr)}&nivel=${encodeURIComponent(currentPostulacionNivel)}`);
+                const data = await res.json();
+                if (!data.ok || !Array.isArray(data.slots)) {
+                    pedSlotsGrid.innerHTML = '<span style="color:var(--cs-danger);">No se pudo cargar la disponibilidad.</span>';
+                    return;
+                }
+                renderAvailabilityGrid(pedSlotsGrid, data, eeHora, eeHoraFin, syncEeEstadoBadge);
+            } catch {
+                pedSlotsGrid.innerHTML = '<span style="color:var(--cs-danger);">Error al consultar disponibilidad.</span>';
+            }
+        }
+
+        const ecEstadoBadge = document.getElementById('m_ec_estado_badge');
+        const eeEstadoBadge = document.getElementById('m_ee_estado_badge');
+        const eeHora = document.getElementById('m_ee_hora');
+        const eeHoraFin = document.getElementById('m_ee_hora_fin');
+
+        const CITA_BADGE_META = {
+            pendiente:    { label: 'Pendiente de agendar', cls: 'badge-pending' },
+            programada:   { label: 'Programada',           cls: 'badge-process' },
+            realizada:    { label: 'Realizada',            cls: 'badge-approved' },
+            reprogramada: { label: 'Reprogramada',         cls: 'badge-observed' },
+            no_asistio:   { label: 'No asistió',           cls: 'badge-rejected' }
+        };
+
+        function computeAutoEstado(fechaInput, horaSel, horaFinSel) {
+            const origFecha   = fechaInput.dataset.origFecha || '';
+            const origHora    = fechaInput.dataset.origHora || '';
+            const origHoraFin = fechaInput.dataset.origHoraFin || '';
+            const origEstado  = fechaInput.dataset.origEstado || 'pendiente';
+            if (!fechaInput.value) return 'pendiente';
+            if (origFecha === '') return 'programada';
+            if (fechaInput.value !== origFecha || (horaSel.value || '') !== origHora || (horaFinSel.value || '') !== origHoraFin) {
+                return 'reprogramada';
+            }
+            return origEstado === 'pendiente' ? 'programada' : origEstado;
+        }
+
+        function updateEstadoBadge(badgeEl, estadoKey) {
+            if (!badgeEl) return;
+            const m = CITA_BADGE_META[estadoKey] || CITA_BADGE_META.pendiente;
+            badgeEl.className = `badge ${m.cls}`;
+            badgeEl.textContent = m.label;
+        }
+
+        const ecHorarioResumen = document.getElementById('ecHorarioResumen');
+
+        function syncEcEstadoBadge() {
+            updateEstadoBadge(ecEstadoBadge, computeAutoEstado(ecFecha, ecHora, ecHoraFin));
+            if (ecHorarioResumen) {
+                ecHorarioResumen.textContent = ecHora.value
+                    ? `(${ecHora.value}${ecHoraFin.value ? ' - ' + ecHoraFin.value : ''})`
+                    : '';
+            }
+        }
+
+        const eeHorarioResumen = document.getElementById('eeHorarioResumen');
+
+        function syncEeEstadoBadge() {
+            updateEstadoBadge(eeEstadoBadge, computeAutoEstado(eeFecha, eeHora, eeHoraFin));
+            if (eeHorarioResumen) {
+                eeHorarioResumen.textContent = eeHora.value
+                    ? `(${eeHora.value}${eeHoraFin.value ? ' - ' + eeHoraFin.value : ''})`
+                    : '';
+            }
+        }
+
         ecFecha.addEventListener('change', () => {
+            syncEcEstadoBadge();
             syncMinEvalDate();
             loadCentriaDayAvailability(ecFecha.value);
+        });
+
+        eeFecha.addEventListener('change', () => {
+            syncEeEstadoBadge();
+            loadPedagogicoDayAvailability(eeFecha.value);
         });
 
         document.querySelectorAll('.btn-icon-calendar').forEach((btn) => {
             btn.addEventListener('click', () => {
                 const d = btn.dataset;
                 currentPostulacionId = d.id;
+                currentPostulacionNivel = d.nivel || 'Primaria';
                 document.getElementById('modalPostulacionId').value = d.id;
                 document.getElementById('scheduleModalTitle').textContent = `Agenda: ${d.postulante}`;
                 document.getElementById('modalEntrevistaTitle').textContent = `${d.tipoEntrevista} (Centria)`;
@@ -932,16 +1377,26 @@ if (!empty($user['codigo_referido'])) {
                     `<br><small style="font-weight:500;">${d.grado} (${d.rango})</small>`;
 
                 ecFecha.value = d.ecFecha || '';
+                syncDateDisplay(ecFecha);
+                ecFecha.dataset.origFecha = d.ecFecha || '';
+                ecFecha.dataset.origHora = d.ecHora || '';
+                ecFecha.dataset.origHoraFin = d.ecHoraFin || '';
+                ecFecha.dataset.origEstado = d.ecEstado || 'pendiente';
                 ecHora.value = d.ecHora || '';
                 ecHoraFin.value = d.ecHoraFin || '';
-                document.getElementById('m_ec_estado').value = d.ecEstado || 'pendiente';
                 document.getElementById('m_ec_notas').value = d.ecNotas || '';
+                syncEcEstadoBadge();
 
                 eeFecha.value = d.eeFecha || '';
-                document.getElementById('m_ee_hora').value = d.eeHora || '';
-                document.getElementById('m_ee_hora_fin').value = d.eeHoraFin || '';
-                document.getElementById('m_ee_estado').value = d.eeEstado || 'pendiente';
+                syncDateDisplay(eeFecha);
+                eeFecha.dataset.origFecha = d.eeFecha || '';
+                eeFecha.dataset.origHora = d.eeHora || '';
+                eeFecha.dataset.origHoraFin = d.eeHoraFin || '';
+                eeFecha.dataset.origEstado = d.eeEstado || 'pendiente';
+                eeHora.value = d.eeHora || '';
+                eeHoraFin.value = d.eeHoraFin || '';
                 document.getElementById('m_ee_notas').value = d.eeNotas || '';
+                syncEeEstadoBadge();
 
                 if (IS_READONLY_JEFA) {
                     scheduleModal.querySelectorAll('input, select').forEach((el) => {
@@ -951,6 +1406,7 @@ if (!empty($user['codigo_referido'])) {
 
                 syncMinEvalDate();
                 loadCentriaDayAvailability(ecFecha.value);
+                loadPedagogicoDayAvailability(eeFecha.value);
                 scheduleModal.classList.add('open');
             });
         });

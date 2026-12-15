@@ -191,12 +191,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
 
                 $pdo->commit();
 
-                $stmt->execute([':id' => $id]);
-                $postulacion = $stmt->fetch();
-                $stmtEv->execute([':pid' => $id]);
-                $evaluacion = $stmtEv->fetch() ?: [];
-
-                $flashSuccess = 'Documento PDF generado' . ($driveUrl ? ' y guardado en Google Drive' : '') . '. La entrevista con Centria quedó marcada como completada para la asesora.';
+                $_SESSION['flash_success'] = 'Informe Centria PDF generado' . ($driveUrl ? ' y guardado en Google Drive' : '') . '. La entrevista quedó marcada como realizada y la ficha bloqueada.';
+                header('Location: centria_panel.php');
+                exit;
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();

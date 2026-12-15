@@ -80,3 +80,17 @@ function uploadRawContentToGoogleDrive(string $rawContent, string $fileName, str
         'url'     => (string) $decoded['url'],
     ];
 }
+
+/**
+ * Convierte una URL de Google Drive (/file/d/<ID>/view o ?id=<ID>) en enlace de descarga directa.
+ */
+function getDriveDownloadUrl(string $url): string
+{
+    if (preg_match('#/file/d/([A-Za-z0-9_-]+)#', $url, $m)) {
+        return 'https://drive.google.com/uc?export=download&id=' . $m[1];
+    }
+    if (preg_match('/[?&]id=([A-Za-z0-9_-]+)/', $url, $m)) {
+        return 'https://drive.google.com/uc?export=download&id=' . $m[1];
+    }
+    return $url;
+}
