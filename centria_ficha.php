@@ -362,6 +362,14 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                         <input type="hidden" name="ficha[s1_edad]" value="<?= htmlspecialchars($edadCalc['anios'] . ' años ' . $edadCalc['meses'] . ' meses') ?>">
                     </div>
                     <div class="filter-group">
+                        <label>Género</label>
+                        <input type="text" class="form-control" value="<?= ($postulacion['postulante_genero'] ?? '') === 'F' ? 'Femenino' : 'Masculino' ?>" readonly>
+                    </div>
+                    <div class="filter-group">
+                        <label>Grado al que postula</label>
+                        <input type="text" class="form-control" value="<?= htmlspecialchars($postulacion['nivel_postulacion'] . ' - ' . $postulacion['grado_postulacion']) ?>" readonly>
+                    </div>
+                    <div class="filter-group">
                         <label for="s1_direccion">Dirección actual</label>
                         <input type="text" id="s1_direccion" name="ficha[s1_direccion]" class="form-control" value="<?= htmlspecialchars($fv('s1_direccion')) ?>">
                     </div>
@@ -849,29 +857,11 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                 </div>
             </section>
 
-            <!-- SECCIÓN 5: CONSOLIDADO Y RECOMENDACIÓN FINAL -->
+            <!-- FIRMA Y RECOMENDACIÓN FINAL -->
             <section class="card">
                 <div class="ficha-sec-title is-teal">
-                    <span>5. CONSOLIDADO DE CRITERIOS DEL PROCESO DE ADMISIÓN Y RECOMENDACIÓN</span>
+                    <span>RECOMENDACIÓN FINAL Y REGISTRO DEL ESPECIALISTA</span>
                 </div>
-
-                <table class="ficha-q-table">
-                    <thead><tr><th style="width:24%;">Criterio Socioeconómico</th><th style="width:32%;">Verificación requerida</th><th style="width:18%;">Estado</th><th>Observaciones</th></tr></thead>
-                    <tbody>
-                        <?php foreach ($defs['s5'] as $q): $val = $fArr('s5', $q['key'], 'val'); $obs = $fArr('s5', $q['key'], 'obs'); ?>
-                            <tr>
-                                <td><strong><?= htmlspecialchars($q['criterio']) ?></strong></td>
-                                <td style="font-size:0.78rem;color:#475569;"><?= htmlspecialchars($q['verif']) ?></td>
-                                <td><div class="ficha-radio-group">
-                                    <?php foreach ($q['opts'] as $opt): ?>
-                                        <label><input type="radio" name="ficha[s5][<?= $q['key'] ?>][val]" value="<?= htmlspecialchars($opt) ?>" <?= $val === $opt ? 'checked' : '' ?>> <?= htmlspecialchars($opt) ?></label>
-                                    <?php endforeach; ?>
-                                </div></td>
-                                <td><input type="text" name="ficha[s5][<?= $q['key'] ?>][obs]" class="form-control" placeholder="<?= htmlspecialchars($q['obs_hint']) ?>" value="<?= htmlspecialchars($obs) ?>"></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
 
                 <div class="detail-grid" style="margin-bottom:14px;">
                     <div class="filter-group">

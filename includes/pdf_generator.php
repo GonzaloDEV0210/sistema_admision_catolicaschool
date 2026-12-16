@@ -713,24 +713,6 @@ function buildCentriaFichaPdf(array $p, array $ev, string $evaluadorNombre = 'Es
         'rows'   => $rows4,
     ];
 
-    // Sección 5: Consolidado Socioeconómico + Conclusión
-    $rows5 = [];
-    foreach ($defs['s5'] as $q) {
-        $val = trim((string) ($ficha['s5'][$q['key']]['val'] ?? 'Sin marcar'));
-        $obs = trim((string) ($ficha['s5'][$q['key']]['obs'] ?? ''));
-        $rows5[$q['criterio']] = "[{$val}]" . ($obs !== '' ? ' · ' . $obs : '');
-    }
-    $rows5['C.Ps.P. Psicólogo(a) Responsable'] = $fv('s5_cpsp');
-
-    $blocks[] = [
-        'type'   => 'table',
-        'title'  => '5. CONSOLIDADO DE CRITERIOS DEL PROCESO DE ADMISIÓN',
-        'col1'   => 'CRITERIO SOCIOECONÓMICO',
-        'col2'   => 'ESTADO Y OBSERVACIONES',
-        'ratio1' => 0.38,
-        'rows'   => $rows5,
-    ];
-
     $blocks[] = [
         'type'      => 'conclusion',
         'title'     => 'CONCLUSIÓN Y RECOMENDACIÓN DE CENTRIA PARA COMITÉ',
