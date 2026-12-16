@@ -2,11 +2,13 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/mailer.php';
 
 $user = requireRole(['asesora', 'jefa', 'super_admin']);
 $activePage = 'panel';
 
 $pdo = getDbConnection();
+procesarRecordatoriosAutomaticosSiToca($pdo);
 
 $flashSuccess = '';
 $flashError   = '';
@@ -216,8 +218,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
                         ':id'             => $postId,
                     ]);
 
+                    $ecCambio = ($ecFecha !== '' && (
+                        $ecFecha !== (string) $targetPost['entrevista_centria_fecha']
+                        || $ecHoraNorm !== $targetPost['entrevista_centria_hora']
+                        || $ecHoraFinNorm !== $targetPost['entrevista_centria_hora_fin']
+                    ));
+                    $eeCambio = ($flujoPost['requiere_experiencia_examen'] && $eeFecha !== '' && (
+                        $eeFecha !== (string) $targetPost['experiencia_examen_fecha']
+                        || $eeHoraNorm !== $targetPost['experiencia_examen_hora']
+                        || $eeHoraFinNorm !== $targetPost['experiencia_examen_hora_fin']
+                    ));
+
+                    $mailNotas = [];
+                    if ($ecCambio) {
+                        $rMail = enviarCorreoConfirmacionAgenda($pdo, $postId, 'entrevista_centria', $ecEstado);
+                        $mailNotas[] = $rMail['status'] === 'enviado'
+                            ? 'Correo de Centria enviado a los padres/apoderado'
+                            : ($rMail['status'] === 'pendiente_smtp' ? 'Correo de Centria registrado (configure SMTP en config/mail.php para envío real)' : 'Correo de Centria con error de envío');
+                    }
+                    if ($eeCambio) {
+                        $rMail2 = enviarCorreoConfirmacionAgenda($pdo, $postId, 'experiencia_examen', $eeEstado);
+                        $mailNotas[] = $rMail2['status'] === 'enviado'
+                            ? 'Correo de Experiencia/Examen enviado a los padres/apoderado'
+                            : ($rMail2['status'] === 'pendiente_smtp' ? 'Correo de Experiencia/Examen registrado (configure SMTP en config/mail.php para envío real)' : 'Correo de Experiencia/Examen con error de envío');
+                    }
+
                     $estadoAutoLabel = getEstadoMeta($nuevoEstadoGeneral)['label'];
-                    $flashSuccess = "Agenda guardada. Estado actualizado automáticamente a: {$estadoAutoLabel}.";
+                    $flashSuccess = "Agenda guardada. Estado actualizado automáticamente a: {$estadoAutoLabel}."
+                        . (!empty($mailNotas) ? ' ' . implode(' · ', $mailNotas) . '.' : '');
                 }
             }
         }
@@ -225,9 +253,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
 }
 
 // Filtros y separación por etapa del proceso
-$grupo         = trim((string) ($_GET['grupo'] ?? 'en_camino'));
-if (!in_array($grupo, ['en_camino', 'finalizados', 'no_continua', 'todos'], true)) {
-    $grupo = 'en_camino';
+$grupo         = trim((string) ($_GET['grupo'] ?? 'todos'));
+if (!in_array($grupo, ['todos', 'en_camino', 'finalizados', 'no_continua'], true)) {
+    $grupo = 'todos';
 }
 $filtroEstado  = trim((string) ($_GET['estado'] ?? ''));
 $filtroNivel   = trim((string) ($_GET['nivel'] ?? ''));
@@ -535,17 +563,17 @@ if (!empty($user['codigo_referido'])) {
             $tabHref = static fn(string $g) => 'panel.php?grupo=' . urlencode($g) . ($baseTabQs !== '' ? '&' . $baseTabQs : '');
             ?>
             <div class="modal-tabs" style="margin-bottom:16px;">
+                <a href="<?= htmlspecialchars($tabHref('todos')) ?>" class="modal-tab-btn <?= ($grupo === 'todos' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
+                    Todos <span class="badge badge-pending" style="margin-left:4px;"><?= (int) ($stats['total'] ?? 0) ?></span>
+                </a>
                 <a href="<?= htmlspecialchars($tabHref('en_camino')) ?>" class="modal-tab-btn <?= ($grupo === 'en_camino' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
-                    En camino <span class="badge badge-process" style="margin-left:4px;"><?= (int) ($stats['grp_en_camino'] ?? 0) ?></span>
+                    En proceso <span class="badge badge-process" style="margin-left:4px;"><?= (int) ($stats['grp_en_camino'] ?? 0) ?></span>
                 </a>
                 <a href="<?= htmlspecialchars($tabHref('finalizados')) ?>" class="modal-tab-btn <?= ($grupo === 'finalizados' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
                     Terminaron el proceso <span class="badge badge-approved" style="margin-left:4px;"><?= (int) ($stats['grp_finalizados'] ?? 0) ?></span>
                 </a>
                 <a href="<?= htmlspecialchars($tabHref('no_continua')) ?>" class="modal-tab-btn <?= ($grupo === 'no_continua' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
                     Decidieron no continuar <span class="badge badge-rejected" style="margin-left:4px;"><?= (int) ($stats['grp_no_continua'] ?? 0) ?></span>
-                </a>
-                <a href="<?= htmlspecialchars($tabHref('todos')) ?>" class="modal-tab-btn <?= ($grupo === 'todos' && $filtroEstado === '') ? 'active' : '' ?>" style="text-decoration:none;">
-                    Todos <span class="badge badge-pending" style="margin-left:4px;"><?= (int) ($stats['total'] ?? 0) ?></span>
                 </a>
             </div>
 
@@ -857,7 +885,7 @@ if (!empty($user['codigo_referido'])) {
                                     <a href="agenda_general.php" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem; color:var(--cs-blue); text-decoration:none;">Ver semana ↗</a>
                                 </div>
                                 <div style="font-size:0.72rem; color:var(--cs-text-muted); margin-bottom:8px;">
-                                    Clic en 1 cuadro (15 min) o en un segundo cuadro para elegir un rango más largo (30 min, 45 min, 1 h, etc.).
+                                    Lun a Vie: 16:20 - 20:00 | Sábados: 08:00 - 12:40 (bloques de 40 min). Clic en 1 cuadro o rango.
                                 </div>
                                 <div id="centriaDaySlotsGrid" style="font-size:0.78rem; color:var(--cs-text-muted);">
                                     Seleccione un día para ver los horarios disponibles de Centria.
@@ -904,7 +932,7 @@ if (!empty($user['codigo_referido'])) {
                                     <a href="agenda_general.php" target="_blank" rel="noopener noreferrer" style="font-size:0.73rem; color:var(--cs-blue); text-decoration:none;">Ver semana ↗</a>
                                 </div>
                                 <div style="font-size:0.72rem; color:var(--cs-text-muted); margin-bottom:8px;">
-                                    Clic en 1 cuadro (15 min) o en un segundo cuadro para elegir un rango más largo (30 min, 45 min, 1 h, etc.).
+                                    Horario de atención: 07:30 a 15:00 (bloques de 15 min). Clic en 1 cuadro o en un segundo cuadro para elegir rango.
                                 </div>
                                 <div id="pedDaySlotsGrid" style="font-size:0.78rem; color:var(--cs-text-muted);">
                                     Seleccione un día para ver los horarios disponibles del Área Pedagógica.
@@ -1153,14 +1181,20 @@ if (!empty($user['codigo_referido'])) {
             }
         });
 
-        function add30Min(hhmm) {
+        function addMinutes(hhmm, mins) {
             const [h, m] = hhmm.split(':').map(Number);
-            const tot = h * 60 + m + 15;
+            const tot = h * 60 + m + mins;
             return `${String(Math.floor(tot / 60)).padStart(2, '0')}:${String(tot % 60).padStart(2, '0')}`;
         }
+        function add30Min(hhmm) { return addMinutes(hhmm, 15); }
 
-        function renderAvailabilityGrid(containerEl, data, horaInput, horaFinInput, onChanged) {
+        function renderAvailabilityGrid(containerEl, data, horaInput, horaFinInput, onChanged, defaultMins = 15) {
+            if (!data.slots || data.slots.length === 0) {
+                containerEl.innerHTML = '<span style="color:var(--cs-text-muted);">No hay horarios de atención para este día (domingos cerrado).</span>';
+                return;
+            }
             const frag = document.createDocumentFragment();
+
             if (data.holiday) {
                 const banner = document.createElement('div');
                 if (data.holiday.liberado) {
@@ -1178,7 +1212,7 @@ if (!empty($user['codigo_referido'])) {
 
             function highlightSelectedSlots() {
                 const ini = horaInput.value || '';
-                const fin = horaFinInput.value || (ini ? add30Min(ini) : '');
+                const fin = horaFinInput.value || (ini ? addMinutes(ini, defaultMins) : '');
                 slotBtns.forEach((btnEl, i) => {
                     const s = data.slots[i];
                     const inRange = Boolean(ini && fin && s.available && s.hora >= ini && s.hora < fin);
@@ -1264,7 +1298,7 @@ if (!empty($user['codigo_referido'])) {
                     slotsGrid.innerHTML = '<span style="color:var(--cs-danger);">No se pudo cargar la disponibilidad.</span>';
                     return;
                 }
-                renderAvailabilityGrid(slotsGrid, data, ecHora, ecHoraFin, syncEcEstadoBadge);
+                renderAvailabilityGrid(slotsGrid, data, ecHora, ecHoraFin, syncEcEstadoBadge, 40);
             } catch {
                 slotsGrid.innerHTML = '<span style="color:var(--cs-danger);">Error al consultar disponibilidad.</span>';
             }
@@ -1284,7 +1318,7 @@ if (!empty($user['codigo_referido'])) {
                     pedSlotsGrid.innerHTML = '<span style="color:var(--cs-danger);">No se pudo cargar la disponibilidad.</span>';
                     return;
                 }
-                renderAvailabilityGrid(pedSlotsGrid, data, eeHora, eeHoraFin, syncEeEstadoBadge);
+                renderAvailabilityGrid(pedSlotsGrid, data, eeHora, eeHoraFin, syncEeEstadoBadge, 15);
             } catch {
                 pedSlotsGrid.innerHTML = '<span style="color:var(--cs-danger);">Error al consultar disponibilidad.</span>';
             }

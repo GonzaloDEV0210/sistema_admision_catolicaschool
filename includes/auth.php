@@ -4,11 +4,26 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/config/app.php';
 require_once dirname(__DIR__) . '/config/database.php';
 
+function sendSecurityHeaders(): void
+{
+    if (PHP_SAPI === 'cli' || headers_sent()) {
+        return;
+    }
+    header('X-Frame-Options: SAMEORIGIN');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+}
+
 function startSecureSession(): void
 {
+    sendSecurityHeaders();
     if (session_status() === PHP_SESSION_NONE) {
+        $isHttps = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+        ini_set('session.use_strict_mode', '1');
         session_set_cookie_params([
             'httponly' => true,
+            'secure'   => $isHttps,
             'samesite' => 'Lax',
         ]);
         session_start();
@@ -375,9 +390,77 @@ function normalizeTimeStr(?string $t): ?string
     return strlen($t) === 5 ? $t . ':00' : $t;
 }
 
-function defaultEndTime(string $startNorm): string
+function defaultEndTime(string $startNorm, int $minutes = 15): string
 {
-    return date('H:i:s', strtotime("2000-01-01 {$startNorm} +15 minutes"));
+    return date('H:i:s', strtotime("2000-01-01 {$startNorm} +{$minutes} minutes"));
+}
+
+function defaultEndTimeCentria(string $startNorm): string
+{
+    return defaultEndTime($startNorm, 40);
+}
+
+/**
+ * Ventana de atención de Centria según día de la semana:
+ * - Lunes a Viernes: 16:20 a 20:00
+ * - Sábados: 08:00 a 12:40
+ * - Domingos: cerrado (null)
+ */
+function getCentriaHorarioWindowForDate(string $fecha): ?array
+{
+    $ts = strtotime($fecha);
+    if ($ts === false) {
+        return null;
+    }
+    $dow = (int) date('N', $ts);
+    if ($dow >= 1 && $dow <= 5) {
+        return ['inicio' => '16:20:00', 'fin' => '20:00:00'];
+    }
+    if ($dow === 6) {
+        return ['inicio' => '08:00:00', 'fin' => '12:40:00'];
+    }
+    return null;
+}
+
+/**
+ * Bloques de 40 minutos de Centria para una fecha específica.
+ */
+function getCentriaSlotsForDate(string $fecha): array
+{
+    $win = getCentriaHorarioWindowForDate($fecha);
+    if ($win === null) {
+        return [];
+    }
+    $slots = [];
+    $cur = strtotime("2000-01-01 {$win['inicio']}");
+    $end = strtotime("2000-01-01 {$win['fin']}");
+    while (strtotime('+40 minutes', $cur) <= $end) {
+        $next = strtotime('+40 minutes', $cur);
+        $slots[] = [
+            'hora'     => date('H:i', $cur),
+            'hora_fin' => date('H:i', $next),
+        ];
+        $cur = $next;
+    }
+    return $slots;
+}
+
+/**
+ * Todos los bloques de 40 minutos usados en la grilla semanal de Centria (Sábados 08:00-12:40 + Lun-Vie 16:20-20:00).
+ */
+function getCentriaGridSlots(): array
+{
+    $sab = getCentriaSlotsForDate('2026-12-19'); // Sábado
+    $sem = getCentriaSlotsForDate('2026-12-14'); // Lunes
+    return array_merge($sab, $sem);
+}
+
+/**
+ * Horarios de Experiencia en aula / Evaluación Pedagógica (07:30 a 15:00 cada 15 minutos).
+ */
+function getPedagogicoSlots(): array
+{
+    return getMediaHoraSlots('07:30', '14:45', 15);
 }
 
 function timeRangesOverlap(string $s1, string $e1, string $s2, string $e2): bool
@@ -618,7 +701,30 @@ function checkCentriaSlotAvailability(PDO $pdo, string $fecha, ?string $hora, ?s
     $horaIniNorm = normalizeTimeStr($hora);
     $horaFinNorm = normalizeTimeStr($horaFin);
     if ($horaIniNorm !== null && ($horaFinNorm === null || $horaFinNorm <= $horaIniNorm)) {
-        $horaFinNorm = defaultEndTime($horaIniNorm);
+        $horaFinNorm = defaultEndTimeCentria($horaIniNorm);
+    }
+
+    // -1. Verificar horario de atención de Centria (Lun-Vie 16:20-20:00, Sáb 08:00-12:40)
+    $win = getCentriaHorarioWindowForDate($fecha);
+    if ($win === null) {
+        return [
+            'available'        => false,
+            'status'           => 'fuera_horario',
+            'reason'           => 'Centria no atiende los domingos.',
+            'total_psicologos' => 0,
+            'ocupados'         => 0,
+            'libres'           => 0,
+        ];
+    }
+    if ($horaIniNorm !== null && ($horaIniNorm < $win['inicio'] || $horaFinNorm > $win['fin'])) {
+        return [
+            'available'        => false,
+            'status'           => 'fuera_horario',
+            'reason'           => 'Fuera del horario de atención de Centria (Lun-Vie 16:20 - 20:00, Sáb 08:00 - 12:40).',
+            'total_psicologos' => 0,
+            'ocupados'         => 0,
+            'libres'           => 0,
+        ];
     }
 
     // 0. Verificar si es feriado no liberado por la gestora de Centria
@@ -723,6 +829,22 @@ function checkPedagogicoSlotAvailability(PDO $pdo, string $nivel, string $fecha,
     $horaFinNorm = normalizeTimeStr($horaFin);
     if ($horaIniNorm !== null && ($horaFinNorm === null || $horaFinNorm <= $horaIniNorm)) {
         $horaFinNorm = defaultEndTime($horaIniNorm);
+    }
+
+    $ts = strtotime($fecha);
+    if ($ts !== false && (int) date('N', $ts) === 7) {
+        return [
+            'available' => false,
+            'status'    => 'fuera_horario',
+            'reason'    => 'No se agenda Experiencia en aula los domingos.',
+        ];
+    }
+    if ($horaIniNorm !== null && ($horaIniNorm < '07:30:00' || $horaFinNorm > '15:00:00')) {
+        return [
+            'available' => false,
+            'status'    => 'fuera_horario',
+            'reason'    => 'Experiencia en aula solo se agenda entre 07:30 y 15:00.',
+        ];
     }
 
     $holiday = getHolidayInfo($pdo, $fecha);

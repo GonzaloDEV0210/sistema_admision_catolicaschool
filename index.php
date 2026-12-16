@@ -160,74 +160,167 @@ if (!empty($_GET['ref'])) {
                     </div>
                 </section>
 
-                <!-- SECCIÓN 2: DATOS DEL PPFF -->
+                <!-- SECCIÓN 2: DATOS DE LOS PADRES Y APODERADO -->
                 <section class="form-card">
                     <div class="section-header">
                         <span class="section-number">2</span>
                         <div>
-                            <h2>Datos del Padre, Madre o Apoderado (PPFF)</h2>
-                            <p>Datos de contacto principal para el seguimiento de su postulación</p>
+                            <h2>Datos de los Padres y Apoderado Legal</h2>
+                            <p>Registre los datos del padre y de la madre, y seleccione quién actuará como apoderado legal principal.</p>
+                        </div>
+                    </div>
+
+                    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px;">
+                        <h3 style="margin:0 0 12px;font-size:0.98rem;color:#0f172a;">Datos del Padre</h3>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="padre_nombres">Nombres del padre <span class="req">*</span></label>
+                                <input type="text" id="padre_nombres" name="padre_nombres" class="form-control" placeholder="Ej. Juan Carlos" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="padre_apellidos">Apellidos del padre <span class="req">*</span></label>
+                                <input type="text" id="padre_apellidos" name="padre_apellidos" class="form-control" placeholder="Ej. Ramírez Torres" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="padre_tipo_doc">Tipo de documento <span class="req">*</span></label>
+                                <select id="padre_tipo_doc" name="padre_tipo_doc" class="form-control" data-required="true">
+                                    <option value="DNI" selected>DNI</option>
+                                    <option value="CE">Carné de Extranjería</option>
+                                    <option value="PASAPORTE">Pasaporte</option>
+                                </select>
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="padre_num_doc">Número de documento <span class="req">*</span></label>
+                                <input type="text" id="padre_num_doc" name="padre_num_doc" class="form-control" placeholder="Ej. 40123456" maxlength="20" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="padre_celular">Celular / WhatsApp del padre <span class="req">*</span></label>
+                                <input type="tel" id="padre_celular" name="padre_celular" class="form-control" placeholder="Ej. 987111222" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="padre_email">Correo electrónico del padre <span class="req">*</span></label>
+                                <input type="email" id="padre_email" name="padre_email" class="form-control" placeholder="Ej. padre@ejemplo.com" data-required="true">
+                                <span class="field-error">Ingrese un correo electrónico válido.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px;">
+                        <h3 style="margin:0 0 12px;font-size:0.98rem;color:#0f172a;">Datos de la Madre</h3>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="madre_nombres">Nombres de la madre <span class="req">*</span></label>
+                                <input type="text" id="madre_nombres" name="madre_nombres" class="form-control" placeholder="Ej. Carla Patricia" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="madre_apellidos">Apellidos de la madre <span class="req">*</span></label>
+                                <input type="text" id="madre_apellidos" name="madre_apellidos" class="form-control" placeholder="Ej. Mendoza Quispe" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="madre_tipo_doc">Tipo de documento <span class="req">*</span></label>
+                                <select id="madre_tipo_doc" name="madre_tipo_doc" class="form-control" data-required="true">
+                                    <option value="DNI" selected>DNI</option>
+                                    <option value="CE">Carné de Extranjería</option>
+                                    <option value="PASAPORTE">Pasaporte</option>
+                                </select>
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="madre_num_doc">Número de documento <span class="req">*</span></label>
+                                <input type="text" id="madre_num_doc" name="madre_num_doc" class="form-control" placeholder="Ej. 44128975" maxlength="20" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="madre_celular">Celular / WhatsApp de la madre <span class="req">*</span></label>
+                                <input type="tel" id="madre_celular" name="madre_celular" class="form-control" placeholder="Ej. 987654321" data-required="true">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="madre_email">Correo electrónico de la madre <span class="req">*</span></label>
+                                <input type="email" id="madre_email" name="madre_email" class="form-control" placeholder="Ej. madre@ejemplo.com" data-required="true">
+                                <span class="field-error">Ingrese un correo electrónico válido.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-grid" style="margin-bottom:14px;">
+                        <div class="form-group">
+                            <label for="tiene_otro_apoderado">¿Cuenta con otro apoderado legal distinto a padre/madre? <span class="req">*</span></label>
+                            <select id="tiene_otro_apoderado" name="tiene_otro_apoderado" class="form-control" data-required="true">
+                                <option value="No" selected>No, el apoderado es el Padre o la Madre</option>
+                                <option value="Si">Sí, tiene otro apoderado legal</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group" id="grupoApoderadoPrincipal">
+                            <label for="apoderado_principal">¿Quién será el Apoderado Legal Principal? <span class="req">*</span></label>
+                            <select id="apoderado_principal" name="apoderado_principal" class="form-control" data-required="true">
+                                <option value="">Seleccione...</option>
+                                <option value="Madre">La Madre</option>
+                                <option value="Padre">El Padre</option>
+                            </select>
+                            <span class="field-error">Seleccione quién actuará como apoderado legal.</span>
+                        </div>
+                    </div>
+
+                    <div id="bloqueOtroApoderado" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:16px;margin-bottom:16px;">
+                        <h3 style="margin:0 0 12px;font-size:0.98rem;color:#1e3a8a;">Datos del Otro Apoderado Legal</h3>
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="otro_apoderado_parentesco">Vínculo / Parentesco <span class="req">*</span></label>
+                                <input type="text" id="otro_apoderado_parentesco" name="otro_apoderado_parentesco" class="form-control" placeholder="Ej. Tío, Abuela, Tutor legal">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="otro_apoderado_nombres">Nombres completos <span class="req">*</span></label>
+                                <input type="text" id="otro_apoderado_nombres" name="otro_apoderado_nombres" class="form-control" placeholder="Ej. Luis Alberto">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="otro_apoderado_apellidos">Apellidos completos <span class="req">*</span></label>
+                                <input type="text" id="otro_apoderado_apellidos" name="otro_apoderado_apellidos" class="form-control" placeholder="Ej. Quispe Vargas">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="otro_apoderado_tipo_doc">Tipo de documento <span class="req">*</span></label>
+                                <select id="otro_apoderado_tipo_doc" name="otro_apoderado_tipo_doc" class="form-control">
+                                    <option value="DNI" selected>DNI</option>
+                                    <option value="CE">Carné de Extranjería</option>
+                                    <option value="PASAPORTE">Pasaporte</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="otro_apoderado_num_doc">Número de documento <span class="req">*</span></label>
+                                <input type="text" id="otro_apoderado_num_doc" name="otro_apoderado_num_doc" class="form-control" placeholder="Ej. 41234567" maxlength="20">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group">
+                                <label for="otro_apoderado_celular">Celular / WhatsApp <span class="req">*</span></label>
+                                <input type="tel" id="otro_apoderado_celular" name="otro_apoderado_celular" class="form-control" placeholder="Ej. 987000111">
+                                <span class="field-error">Este campo es obligatorio.</span>
+                            </div>
+                            <div class="form-group full-width">
+                                <label for="otro_apoderado_email">Correo electrónico del apoderado <span class="req">*</span></label>
+                                <input type="email" id="otro_apoderado_email" name="otro_apoderado_email" class="form-control" placeholder="Ej. apoderado@ejemplo.com">
+                                <span class="field-error">Ingrese un correo electrónico válido.</span>
+                            </div>
                         </div>
                     </div>
 
                     <div class="form-grid">
-                        <div class="form-group">
-                            <label for="ppff_parentesco">Parentesco <span class="req">*</span></label>
-                            <select id="ppff_parentesco" name="ppff_parentesco" class="form-control" data-required="true">
-                                <option value="">Seleccione...</option>
-                                <option value="Madre">Madre</option>
-                                <option value="Padre">Padre</option>
-                                <option value="Apoderado">Apoderado legal</option>
-                            </select>
-                            <span class="field-error">Este campo es obligatorio.</span>
-                        </div>
-
                         <div class="form-group">
                             <label for="ppff_distrito">Distrito de residencia</label>
                             <input type="text" id="ppff_distrito" name="ppff_distrito" class="form-control" placeholder="Ej. Santiago de Surco">
                         </div>
 
                         <div class="form-group">
-                            <label for="ppff_nombres">Nombres completos <span class="req">*</span></label>
-                            <input type="text" id="ppff_nombres" name="ppff_nombres" class="form-control" placeholder="Ej. Carla Patricia" data-required="true">
-                            <span class="field-error">Este campo es obligatorio.</span>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="ppff_apellidos">Apellidos completos <span class="req">*</span></label>
-                            <input type="text" id="ppff_apellidos" name="ppff_apellidos" class="form-control" placeholder="Ej. Mendoza Quispe" data-required="true">
-                            <span class="field-error">Este campo es obligatorio.</span>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="ppff_tipo_doc">Tipo de documento <span class="req">*</span></label>
-                            <select id="ppff_tipo_doc" name="ppff_tipo_doc" class="form-control" data-required="true">
-                                <option value="DNI" selected>DNI</option>
-                                <option value="CE">Carné de Extranjería</option>
-                                <option value="PASAPORTE">Pasaporte</option>
-                            </select>
-                            <span class="field-error">Este campo es obligatorio.</span>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="ppff_num_doc">Número de documento <span class="req">*</span></label>
-                            <input type="text" id="ppff_num_doc" name="ppff_num_doc" class="form-control" placeholder="Ej. 44128975" maxlength="20" data-required="true">
-                            <span class="field-error">Este campo es obligatorio.</span>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="ppff_celular">Celular / WhatsApp <span class="req">*</span></label>
-                            <input type="tel" id="ppff_celular" name="ppff_celular" class="form-control" placeholder="Ej. 987654321" data-required="true">
-                            <span class="field-error">Este campo es obligatorio.</span>
-                        </div>
-
-                        <div class="form-group">
-                            <label for="ppff_email">Correo electrónico <span class="req">*</span></label>
-                            <input type="email" id="ppff_email" name="ppff_email" class="form-control" placeholder="Ej. familia@ejemplo.com" data-required="true">
-                            <span class="field-error">Ingrese un correo electrónico válido.</span>
-                        </div>
-
-                        <div class="form-group full-width">
                             <label for="situacion_laboral">Situación laboral / Sustento económico principal <span class="req">*</span></label>
                             <select id="situacion_laboral" name="situacion_laboral" class="form-control" data-required="true">
                                 <option value="Planilla" selected>En planilla (Dependiente - Boletas de pago)</option>

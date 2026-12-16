@@ -1,0 +1,9 @@
+Options -Indexes
+
+<FilesMatch "\.(sql|gs|md|log|env|ini|bak|json|lock)$">
+    Require all denied
+</FilesMatch>
+
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>

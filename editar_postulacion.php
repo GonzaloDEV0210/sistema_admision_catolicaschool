@@ -59,6 +59,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ppffCel    = trim((string) ($_POST['ppff_celular'] ?? ''));
         $ppffEmail  = trim((string) ($_POST['ppff_email'] ?? ''));
         $ppffDist   = trim((string) ($_POST['ppff_distrito'] ?? ''));
+        $padreNom   = trim((string) ($_POST['padre_nombres'] ?? ''));
+        $padreApe   = trim((string) ($_POST['padre_apellidos'] ?? ''));
+        $padreCel   = trim((string) ($_POST['padre_celular'] ?? ''));
+        $padreEmail = trim((string) ($_POST['padre_email'] ?? ''));
+        $madreNom   = trim((string) ($_POST['madre_nombres'] ?? ''));
+        $madreApe   = trim((string) ($_POST['madre_apellidos'] ?? ''));
+        $madreCel   = trim((string) ($_POST['madre_celular'] ?? ''));
+        $madreEmail = trim((string) ($_POST['madre_email'] ?? ''));
         $sitLab     = trim((string) ($_POST['situacion_laboral'] ?? 'Planilla'));
         $hermanos   = ($_POST['tiene_hermanos'] ?? 'No') === 'Si' ? 'Si' : 'No';
         $obs        = trim((string) ($_POST['observaciones'] ?? ''));
@@ -97,6 +105,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ppff_celular = :ppff_cel,
                     ppff_email = :ppff_email,
                     ppff_distrito = :ppff_dist,
+                    padre_nombres = :padre_nom,
+                    padre_apellidos = :padre_ape,
+                    padre_celular = :padre_cel,
+                    padre_email = :padre_email,
+                    madre_nombres = :madre_nom,
+                    madre_apellidos = :madre_ape,
+                    madre_celular = :madre_cel,
+                    madre_email = :madre_email,
                     situacion_laboral = :sit_lab,
                     tiene_hermanos = :hermanos,
                     observaciones = :obs,
@@ -123,6 +139,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':ppff_cel'  => $ppffCel,
                 ':ppff_email'=> $ppffEmail,
                 ':ppff_dist' => $ppffDist !== '' ? $ppffDist : null,
+                ':padre_nom' => $padreNom !== '' ? $padreNom : null,
+                ':padre_ape' => $padreApe !== '' ? $padreApe : null,
+                ':padre_cel' => $padreCel !== '' ? $padreCel : null,
+                ':padre_email' => $padreEmail !== '' ? $padreEmail : null,
+                ':madre_nom' => $madreNom !== '' ? $madreNom : null,
+                ':madre_ape' => $madreApe !== '' ? $madreApe : null,
+                ':madre_cel' => $madreCel !== '' ? $madreCel : null,
+                ':madre_email' => $madreEmail !== '' ? $madreEmail : null,
                 ':sit_lab'   => in_array($sitLab, ['Planilla', 'RXH', 'Ambos', 'Otro'], true) ? $sitLab : 'Planilla',
                 ':hermanos'  => $hermanos,
                 ':obs'       => $obs !== '' ? $obs : null,
@@ -283,6 +307,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <div class="filter-group">
                         <label for="ppff_email">Correo electrónico *</label>
                         <input type="email" id="ppff_email" name="ppff_email" class="form-control" value="<?= htmlspecialchars($postulacion['ppff_email']) ?>" required>
+                    </div>
+                    <div class="filter-group">
+                        <label for="padre_nombres">Nombres del Padre</label>
+                        <input type="text" id="padre_nombres" name="padre_nombres" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['padre_nombres'] ?? '')) ?>">
+                    </div>
+                    <div class="filter-group">
+                        <label for="padre_apellidos">Apellidos del Padre</label>
+                        <input type="text" id="padre_apellidos" name="padre_apellidos" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['padre_apellidos'] ?? '')) ?>">
+                    </div>
+                    <div class="filter-group">
+                        <label for="padre_celular">Celular del Padre</label>
+                        <input type="text" id="padre_celular" name="padre_celular" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['padre_celular'] ?? '')) ?>">
+                    </div>
+                    <div class="filter-group">
+                        <label for="padre_email">Correo del Padre</label>
+                        <input type="email" id="padre_email" name="padre_email" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['padre_email'] ?? '')) ?>">
+                    </div>
+                    <div class="filter-group">
+                        <label for="madre_nombres">Nombres de la Madre</label>
+                        <input type="text" id="madre_nombres" name="madre_nombres" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['madre_nombres'] ?? '')) ?>">
+                    </div>
+                    <div class="filter-group">
+                        <label for="madre_apellidos">Apellidos de la Madre</label>
+                        <input type="text" id="madre_apellidos" name="madre_apellidos" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['madre_apellidos'] ?? '')) ?>">
+                    </div>
+                    <div class="filter-group">
+                        <label for="madre_celular">Celular de la Madre</label>
+                        <input type="text" id="madre_celular" name="madre_celular" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['madre_celular'] ?? '')) ?>">
+                    </div>
+                    <div class="filter-group">
+                        <label for="madre_email">Correo de la Madre</label>
+                        <input type="email" id="madre_email" name="madre_email" class="form-control" value="<?= htmlspecialchars((string) ($postulacion['madre_email'] ?? '')) ?>">
                     </div>
                     <div class="filter-group">
                         <label for="situacion_laboral">Situación laboral</label>

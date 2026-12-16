@@ -230,14 +230,14 @@ $estadoMeta = getEstadoMeta($postulacion['estado']);
 
             <!-- Datos del PPFF -->
             <section class="card">
-                <h2 style="margin-top:0; font-size:1.05rem;">Datos del Padre / Apoderado (PPFF)</h2>
+                <h2 style="margin-top:0; font-size:1.05rem;">Datos del Apoderado Principal, Padre y Madre</h2>
                 <div class="info-list">
                     <div class="info-item">
-                        <span>Nombre completo (<?= htmlspecialchars($postulacion['ppff_parentesco']) ?>)</span>
+                        <span>Apoderado Principal (<?= htmlspecialchars($postulacion['ppff_parentesco']) ?>)</span>
                         <strong><?= htmlspecialchars($postulacion['ppff_nombres'] . ' ' . $postulacion['ppff_apellidos']) ?></strong>
                     </div>
                     <div class="info-item">
-                        <span>Documento</span>
+                        <span>Documento del Apoderado</span>
                         <strong><?= htmlspecialchars($postulacion['ppff_tipo_doc'] . ' ' . $postulacion['ppff_num_doc']) ?></strong>
                     </div>
                     <div class="info-item">
@@ -248,6 +248,27 @@ $estadoMeta = getEstadoMeta($postulacion['estado']);
                         <span>Correo electrónico</span>
                         <strong><?= htmlspecialchars($postulacion['ppff_email']) ?></strong>
                     </div>
+                    <?php if (!empty($postulacion['padre_nombres']) || !empty($postulacion['padre_apellidos'])): ?>
+                        <div class="info-item">
+                            <span>Padre<?= ($postulacion['apoderado_principal'] ?? '') === 'Padre' ? ' (Apoderado)' : '' ?></span>
+                            <strong><?= htmlspecialchars(trim(($postulacion['padre_nombres'] ?? '') . ' ' . ($postulacion['padre_apellidos'] ?? ''))) ?> · <?= htmlspecialchars(($postulacion['padre_tipo_doc'] ?? 'DNI') . ' ' . ($postulacion['padre_num_doc'] ?? '')) ?></strong>
+                            <small style="color:#64748b;display:block;"><?= htmlspecialchars(($postulacion['padre_celular'] ?? '-') . ' · ' . ($postulacion['padre_email'] ?? '-')) ?></small>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (!empty($postulacion['madre_nombres']) || !empty($postulacion['madre_apellidos'])): ?>
+                        <div class="info-item">
+                            <span>Madre<?= ($postulacion['apoderado_principal'] ?? '') === 'Madre' ? ' (Apoderado)' : '' ?></span>
+                            <strong><?= htmlspecialchars(trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion['madre_apellidos'] ?? ''))) ?> · <?= htmlspecialchars(($postulacion['madre_tipo_doc'] ?? 'DNI') . ' ' . ($postulacion['madre_num_doc'] ?? '')) ?></strong>
+                            <small style="color:#64748b;display:block;"><?= htmlspecialchars(($postulacion['madre_celular'] ?? '-') . ' · ' . ($postulacion['madre_email'] ?? '-')) ?></small>
+                        </div>
+                    <?php endif; ?>
+                    <?php if (($postulacion['tiene_otro_apoderado'] ?? 'No') === 'Si' && !empty($postulacion['otro_apoderado_nombres'])): ?>
+                        <div class="info-item">
+                            <span>Otro Apoderado Legal (<?= htmlspecialchars($postulacion['otro_apoderado_parentesco'] ?: 'Apoderado') ?>)</span>
+                            <strong><?= htmlspecialchars(trim(($postulacion['otro_apoderado_nombres'] ?? '') . ' ' . ($postulacion['otro_apoderado_apellidos'] ?? ''))) ?> · <?= htmlspecialchars(($postulacion['otro_apoderado_tipo_doc'] ?? 'DNI') . ' ' . ($postulacion['otro_apoderado_num_doc'] ?? '')) ?></strong>
+                            <small style="color:#64748b;display:block;"><?= htmlspecialchars(($postulacion['otro_apoderado_celular'] ?? '-') . ' · ' . ($postulacion['otro_apoderado_email'] ?? '-')) ?></small>
+                        </div>
+                    <?php endif; ?>
                     <div class="info-item">
                         <span>Distrito</span>
                         <strong><?= htmlspecialchars($postulacion['ppff_distrito'] ?: '-') ?></strong>

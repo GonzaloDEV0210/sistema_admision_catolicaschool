@@ -27,11 +27,13 @@ if (!in_array($nivel, ['Inicial', 'Primaria', 'Secundaria'], true)) {
 
 $pdo = getDbConnection();
 $holiday = getHolidayInfo($pdo, $fecha);
-$slotsInicio = getMediaHoraSlots('08:00', '17:45');
+$tsFecha = strtotime($fecha);
+$isDomingo = ($tsFecha !== false && (int) date('N', $tsFecha) === 7);
+$slotsInicio = $isDomingo ? [] : getPedagogicoSlots();
 $slots = [];
 
 foreach ($slotsInicio as $h) {
-    $hFin = substr(defaultEndTime($h . ':00'), 0, 5);
+    $hFin = substr(defaultEndTime($h . ':00', 15), 0, 5);
     $info = checkPedagogicoSlotAvailability($pdo, $nivel, $fecha, $h, $hFin);
     $slots[] = [
         'hora'      => $h,

@@ -567,32 +567,180 @@ function buildCentriaFichaPdf(array $p, array $ev, string $evaluadorNombre = 'Es
     $tsGen = !empty($ev['generado_at']) ? strtotime((string) $ev['generado_at']) : time();
     $fechaHeader = date('d / m / y', $tsGen);
 
-    $blocks = [
-        [
-            'type'   => 'table',
-            'title'  => '2. EVALUACIÓN PSICOLÓGICA Y ENTREVISTA FAMILIAR (CENTRIA)',
-            'col1'   => 'CRITERIOS EVALUADOS',
-            'col2'   => 'OBSERVACIONES Y DESARROLLO',
-            'ratio1' => 0.36,
-            'rows'   => [
-                'Dinámica familiar y convivencia'           => (string) ($ev['pregunta_dinamica_familiar'] ?? ''),
-                'Desarrollo socioemocional y adaptación'    => (string) ($ev['pregunta_socioemocional'] ?? ''),
-                'Hábitos de estudio y autonomía'            => (string) ($ev['pregunta_habitos_autonomia'] ?? ''),
-                'Expectativas respecto a Católica School'   => (string) ($ev['pregunta_expectativas'] ?? ''),
-                'Observaciones conductuales adicionales'    => (string) (($ev['pregunta_observaciones'] ?? '') ?: 'Sin observaciones adicionales.'),
+    $ficha = !empty($ev['ficha_json']) ? json_decode((string) $ev['ficha_json'], true) : null;
+    if (!is_array($ficha)) {
+        // Compatibilidad con fichas anteriores
+        $blocks = [
+            [
+                'type'   => 'table',
+                'title'  => '2. EVALUACIÓN PSICOLÓGICA Y ENTREVISTA FAMILIAR (CENTRIA)',
+                'col1'   => 'CRITERIOS EVALUADOS',
+                'col2'   => 'OBSERVACIONES Y DESARROLLO',
+                'ratio1' => 0.36,
+                'rows'   => [
+                    'Dinámica familiar y convivencia'           => (string) ($ev['pregunta_dinamica_familiar'] ?? ''),
+                    'Desarrollo socioemocional y adaptación'    => (string) ($ev['pregunta_socioemocional'] ?? ''),
+                    'Hábitos de estudio y autonomía'            => (string) ($ev['pregunta_habitos_autonomia'] ?? ''),
+                    'Expectativas respecto a Católica School'   => (string) ($ev['pregunta_expectativas'] ?? ''),
+                    'Observaciones conductuales adicionales'    => (string) (($ev['pregunta_observaciones'] ?? '') ?: 'Sin observaciones adicionales.'),
+                ],
             ],
-        ],
-        [
-            'type'      => 'conclusion',
-            'title'     => '3. CONCLUSIÓN Y RECOMENDACIÓN DE CENTRIA',
-            'options'   => ['Recomendado', 'Recomendado con observaciones', 'No recomendado'],
-            'selected'  => (string) ($ev['recomendacion_tipo'] ?? ''),
-            'detail'    => (string) ($ev['recomendacion_detalle'] ?? ''),
-            'evaluator' => $evaluadorNombre . ' · Emitido el ' . date('d/m/Y H:i', $tsGen),
+            [
+                'type'      => 'conclusion',
+                'title'     => '3. CONCLUSIÓN Y RECOMENDACIÓN DE CENTRIA',
+                'options'   => ['Recomendado', 'Recomendado con observaciones', 'No recomendado'],
+                'selected'  => (string) ($ev['recomendacion_tipo'] ?? ''),
+                'detail'    => (string) ($ev['recomendacion_detalle'] ?? ''),
+                'evaluator' => $evaluadorNombre . ' · Emitido el ' . date('d/m/Y H:i', $tsGen),
+            ],
+        ];
+        return buildFormalReportPdf('FICHA PSICOPEDAGÓGICA Y ENTREVISTA CENTRIA', $fechaHeader, $p, $blocks);
+    }
+
+    require_once __DIR__ . '/centria_ficha_schema.php';
+    $defs = getCentriaFichaDefinitions();
+    $modalidad = ($ficha['modalidad'] ?? '') === '2do_5to' ? '2do_5to' : 'inicial_1ro';
+    $fv = static fn(string $k, string $def = '-'): string => trim((string) ($ficha[$k] ?? '')) !== '' ? (string) $ficha[$k] : $def;
+    $fmtBoolObs = static function (array $items, array $savedGroup): array {
+        $rows = [];
+        foreach ($items as $q) {
+            $val = trim((string) ($savedGroup[$q['key']]['val'] ?? 'Sin marcar'));
+            $obs = trim((string) ($savedGroup[$q['key']]['obs'] ?? ''));
+            $rows[$q['label']] = "[{$val}]" . ($obs !== '' ? ' · ' . $obs : '');
+        }
+        return $rows;
+    };
+
+    $blocks = [];
+
+    // Sección 1: Filiación, Padres y Entorno Familiar
+    $blocks[] = [
+        'type'   => 'table',
+        'title'  => '1. DATOS DE FILIACIÓN Y ENTORNO FAMILIAR',
+        'col1'   => 'CAMPO',
+        'col2'   => 'INFORMACIÓN REGISTRADA',
+        'ratio1' => 0.36,
+        'rows'   => [
+            'Fecha de entrevista / Modalidad' => $fv('fecha_entrevista') . ' | ' . ($modalidad === '2do_5to' ? '2.° grado – 5.° de Secundaria' : 'Inicial (3 años) – 1.er grado'),
+            'Edad actual / Dirección'         => $fv('s1_edad') . ' | Dir.: ' . $fv('s1_direccion'),
+            'Tipo de I.E. previa / Hermanos'  => $fv('s1_tipo_ie') . ' | Hermanos: ' . $fv('s1_tiene_hermanos') . ' (N.°: ' . $fv('s1_num_hermanos', '0') . ', Lugar: ' . $fv('s1_lugar_ocupa', '-') . ')',
+            '1.2 Datos del Padre'             => $fv('p_nombre') . ' | DNI: ' . $fv('p_dni') . ' | Edad: ' . $fv('p_edad') . ' | Cel: ' . $fv('p_celular') . ' | Inst.: ' . $fv('p_instruccion') . ' | Ocup.: ' . $fv('p_ocupacion') . ' | Est. civil: ' . $fv('p_estado_civil') . ' | Correo: ' . $fv('p_email'),
+            '1.3 Datos de la Madre'           => $fv('m_nombre') . ' | DNI: ' . $fv('m_dni') . ' | Edad: ' . $fv('m_edad') . ' | Cel: ' . $fv('m_celular') . ' | Inst.: ' . $fv('m_instruccion') . ' | Ocup.: ' . $fv('m_ocupacion') . ' | Est. civil: ' . $fv('m_estado_civil') . ' | Correo: ' . $fv('m_email'),
+            '1.4 Composición del hogar'       => 'Vive con: ' . $fv('s1_con_quien_vive') . ($fv('s1_otros_fam', '') !== '' ? ' (' . $fv('s1_otros_fam') . ')' : '') . ' | Miembros: ' . $fv('s1_num_miembros') . ' | Vivienda: ' . $fv('s1_tipo_vivienda') . ' | Cuidador: ' . $fv('s1_cuidador') . ($fv('s1_cuidador_otro', '') !== '' ? ' (' . $fv('s1_cuidador_otro') . ')' : ''),
+            'Horario y disponibilidad parental'=> $fv('s1_disponibilidad_parental'),
+            'Declaración jurada de veracidad' => ($fv('dj_acepto', '0') === '1' ? 'Sí, aceptada' : 'No marcada') . ' — ' . ($p['ppff_nombres'] ?? '') . ' ' . ($p['ppff_apellidos'] ?? ''),
         ],
     ];
 
-    return buildFormalReportPdf('FICHA PSICOPEDAGÓGICA Y ENTREVISTA CENTRIA', $fechaHeader, $p, $blocks);
+    if ($modalidad === 'inicial_1ro') {
+        $blocks[] = [
+            'type'   => 'table',
+            'title'  => '2. ENTREVISTA FAMILIAR (3 AÑOS A 1.ER GRADO) — CRITERIOS 1 AL 4',
+            'col1'   => 'INDICADOR EVALUADO',
+            'col2'   => 'RESPUESTA Y OBSERVACIONES',
+            'ratio1' => 0.42,
+            'rows'   => array_merge(
+                $fmtBoolObs($defs['s2_c1'], $ficha['s2_c1'] ?? []),
+                $fmtBoolObs($defs['s2_c2'], $ficha['s2_c2'] ?? []),
+                ['2.1 Rutina diaria en casa y pantallas' => $fv('s2_2_1')],
+                $fmtBoolObs($defs['s2_c3'], $ficha['s2_c3'] ?? []),
+                $fmtBoolObs($defs['s2_c4'], $ficha['s2_c4'] ?? []),
+                ['4.1 Reacción ante frustración/berrinche' => $fv('s2_4_1')]
+            ),
+        ];
+
+        $rows52 = ['5.1 Dinámica familiar en casa' => $fv('s2_5_1')];
+        foreach ($defs['s2_5_2'] as $q) {
+            $val = trim((string) ($ficha['s2_5_2'][$q['key']] ?? ''));
+            $rows52['5.2 ' . $q['aspecto']] = $val !== '' ? $val : '-';
+        }
+        foreach ($defs['s2_5_3'] as $q) {
+            $val = trim((string) ($ficha['s2_5_3'][$q['key']] ?? ''));
+            $rows52['5.3 ' . $q['aspecto']] = $val !== '' ? $val : '-';
+        }
+        $rows52['6.1 Qué esperan de Católica School'] = $fv('s2_6_1');
+        $rows52['6.2 Entorno educativo ideal'] = $fv('s2_6_2');
+        $rows52['6.3 Acompañamiento ante dificultades'] = $fv('s2_6_3');
+        $rows52 = array_merge($rows52, $fmtBoolObs($defs['s2_c7'], $ficha['s2_c7'] ?? []));
+
+        $blocks[] = [
+            'type'   => 'table',
+            'title'  => '2. ENTREVISTA FAMILIAR (3 AÑOS A 1.ER GRADO) — CRITERIOS 5 AL 7',
+            'col1'   => 'ASPECTO / PREGUNTA',
+            'col2'   => 'RESPUESTA Y DETALLE',
+            'ratio1' => 0.38,
+            'rows'   => $rows52,
+        ];
+    } else {
+        $rows3 = ['1.1 Trayectoria académica previa' => $fv('s3_1_1')];
+        $rows3 = array_merge($rows3, $fmtBoolObs($defs['s3_c2'], $ficha['s3_c2'] ?? []));
+        $rows3['3.1 Intereses, talentos y motivación'] = $fv('s3_3_1');
+        $rows3['4.1 Adaptación a normas y colegios previos'] = $fv('s3_4_1');
+        $rows3 = array_merge($rows3, $fmtBoolObs($defs['s3_c5'], $ficha['s3_c5'] ?? []));
+        $rows3['6.1 Expectativas desde la voz del estudiante'] = $fv('s3_6_1');
+        $rows3['7.1 Cuidado diario y supervisión parental'] = $fv('s3_7_1');
+        $rows3['8.1 Expectativas familiares y valores'] = $fv('s3_8_1');
+        $rows3['9.1 Acompañamiento académico y comunicación'] = $fv('s3_9_1');
+        $rows3['9.2 Salud, alergias y apoyos (Leyes 29973/30797)'] = $fv('s3_9_2');
+
+        $blocks[] = [
+            'type'   => 'table',
+            'title'  => '3. ENTREVISTA FAMILIAR (2.° GRADO A 5.° DE SECUNDARIA)',
+            'col1'   => 'CRITERIO / INDICADOR',
+            'col2'   => 'RESPUESTA Y OBSERVACIONES',
+            'ratio1' => 0.42,
+            'rows'   => $rows3,
+        ];
+    }
+
+    // Sección 4: Valoración Psicopedagógica
+    $rows4 = [];
+    foreach ($defs['s4_1'] as $q) {
+        $val = trim((string) ($ficha['s4_1'][$q['key']] ?? 'Sin marcar'));
+        $rows4['4.1 ' . $q['label']] = $val === 'L' ? 'L (Logrado)' : ($val === 'EP' ? 'EP (En proceso)' : $val);
+    }
+    $nivKey = $fv('s4_nivel_acompanamiento', 'Sin seleccionar');
+    $rows4['4.2 Nivel de acompañamiento sugerido'] = $defs['s4_2_niveles'][$nivKey] ?? $nivKey;
+    $rows4['4.3 Síntesis y acuerdos'] = $fv('s4_sintesis');
+    $rows4['Documentación complementaria sugerida'] = $fv('s4_doc_complementaria') . ($fv('s4_doc_otro', '') !== '' ? ' (' . $fv('s4_doc_otro') . ')' : '');
+
+    $blocks[] = [
+        'type'   => 'table',
+        'title'  => '4. REGISTRO DE OBSERVACIÓN Y VALORACIÓN PSICOPEDAGÓGICA',
+        'col1'   => 'DIMENSIÓN / INDICADOR',
+        'col2'   => 'VALORACIÓN',
+        'ratio1' => 0.44,
+        'rows'   => $rows4,
+    ];
+
+    // Sección 5: Consolidado Socioeconómico + Conclusión
+    $rows5 = [];
+    foreach ($defs['s5'] as $q) {
+        $val = trim((string) ($ficha['s5'][$q['key']]['val'] ?? 'Sin marcar'));
+        $obs = trim((string) ($ficha['s5'][$q['key']]['obs'] ?? ''));
+        $rows5[$q['criterio']] = "[{$val}]" . ($obs !== '' ? ' · ' . $obs : '');
+    }
+    $rows5['C.Ps.P. Psicólogo(a) Responsable'] = $fv('s5_cpsp');
+
+    $blocks[] = [
+        'type'   => 'table',
+        'title'  => '5. CONSOLIDADO DE CRITERIOS DEL PROCESO DE ADMISIÓN',
+        'col1'   => 'CRITERIO SOCIOECONÓMICO',
+        'col2'   => 'ESTADO Y OBSERVACIONES',
+        'ratio1' => 0.38,
+        'rows'   => $rows5,
+    ];
+
+    $blocks[] = [
+        'type'      => 'conclusion',
+        'title'     => 'CONCLUSIÓN Y RECOMENDACIÓN DE CENTRIA PARA COMITÉ',
+        'options'   => ['Recomendado', 'Recomendado con observaciones', 'No recomendado'],
+        'selected'  => (string) ($ev['recomendacion_tipo'] ?? ''),
+        'detail'    => (string) ($ev['recomendacion_detalle'] ?? ''),
+        'evaluator' => $evaluadorNombre . ($fv('s5_cpsp', '') !== '' ? ' (C.Ps.P. ' . $fv('s5_cpsp') . ')' : '') . ' · Emitido el ' . date('d/m/Y H:i', $tsGen),
+    ];
+
+    return buildFormalReportPdf('FICHA PSICOPEDAGÓGICA DE ADMISIÓN 2027', $fechaHeader, $p, $blocks);
 }
 
 function buildCobranzasFichaPdf(array $p, array $ev, string $evaluadorNombre = 'Área de Cobranzas'): string

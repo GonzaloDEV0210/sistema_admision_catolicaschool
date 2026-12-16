@@ -351,13 +351,23 @@ document.addEventListener('DOMContentLoaded', () => {
         syncColegioDocs();
         document.getElementById('colegio_procedencia').value = 'I.E.P. San Agustín (Prueba)';
 
-        document.getElementById('ppff_parentesco').value = 'Madre';
-        document.getElementById('ppff_nombres').value = 'Carla Patricia';
-        document.getElementById('ppff_apellidos').value = 'Mendoza Quispe';
-        document.getElementById('ppff_tipo_doc').value = 'DNI';
-        document.getElementById('ppff_num_doc').value = '44128975';
-        document.getElementById('ppff_celular').value = '987654321';
-        document.getElementById('ppff_email').value = 'carla.mendoza@ejemplo.com';
+        document.getElementById('padre_nombres').value = 'Juan Carlos';
+        document.getElementById('padre_apellidos').value = 'Ramírez Torres';
+        document.getElementById('padre_tipo_doc').value = 'DNI';
+        document.getElementById('padre_num_doc').value = '40123456';
+        document.getElementById('padre_celular').value = '987111222';
+        document.getElementById('padre_email').value = 'juan.ramirez@ejemplo.com';
+
+        document.getElementById('madre_nombres').value = 'Carla Patricia';
+        document.getElementById('madre_apellidos').value = 'Mendoza Quispe';
+        document.getElementById('madre_tipo_doc').value = 'DNI';
+        document.getElementById('madre_num_doc').value = '44128975';
+        document.getElementById('madre_celular').value = '987654321';
+        document.getElementById('madre_email').value = 'carla.mendoza@ejemplo.com';
+
+        document.getElementById('tiene_otro_apoderado').value = 'No';
+        document.getElementById('apoderado_principal').value = 'Madre';
+        if (typeof syncApoderadoToggle === 'function') syncApoderadoToggle();
         document.getElementById('ppff_distrito').value = 'Santiago de Surco';
         situacionLaboralSelect.value = 'Planilla';
         syncSituacionLaboralDocs();
@@ -385,6 +395,50 @@ document.addEventListener('DOMContentLoaded', () => {
         return title.textContent.replace('*', '').trim();
     }
 
+    const tieneOtroApoderadoSel = document.getElementById('tiene_otro_apoderado');
+    const grupoApoderadoPrincipal = document.getElementById('grupoApoderadoPrincipal');
+    const apoderadoPrincipalSel = document.getElementById('apoderado_principal');
+    const bloqueOtroApoderado = document.getElementById('bloqueOtroApoderado');
+    const otroReqIds = [
+        'otro_apoderado_parentesco',
+        'otro_apoderado_nombres',
+        'otro_apoderado_apellidos',
+        'otro_apoderado_tipo_doc',
+        'otro_apoderado_num_doc',
+        'otro_apoderado_celular',
+        'otro_apoderado_email',
+    ];
+
+    function syncApoderadoToggle() {
+        if (!tieneOtroApoderadoSel) return;
+        const esOtro = tieneOtroApoderadoSel.value === 'Si';
+        if (bloqueOtroApoderado) bloqueOtroApoderado.style.display = esOtro ? 'block' : 'none';
+        if (grupoApoderadoPrincipal) grupoApoderadoPrincipal.style.display = esOtro ? 'none' : '';
+        if (apoderadoPrincipalSel) {
+            if (esOtro) {
+                apoderadoPrincipalSel.removeAttribute('data-required');
+                apoderadoPrincipalSel.classList.remove('is-invalid');
+            } else {
+                apoderadoPrincipalSel.setAttribute('data-required', 'true');
+            }
+        }
+        otroReqIds.forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (esOtro) {
+                el.setAttribute('data-required', 'true');
+            } else {
+                el.removeAttribute('data-required');
+                el.classList.remove('is-invalid');
+            }
+        });
+    }
+
+    if (tieneOtroApoderadoSel) {
+        tieneOtroApoderadoSel.addEventListener('change', syncApoderadoToggle);
+        syncApoderadoToggle();
+    }
+
     function validateForm() {
         const missingItems = [];
         const requiredFields = form.querySelectorAll('[data-required="true"]');
@@ -396,11 +450,17 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        const emailField = document.getElementById('ppff_email');
-        if (emailField.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailField.value.trim())) {
-            showFieldError(emailField, 'Ingrese un correo electrónico válido.');
-            missingItems.push('Correo electrónico válido del padre o apoderado');
+        const emailCheckIds = ['padre_email', 'madre_email'];
+        if (tieneOtroApoderadoSel && tieneOtroApoderadoSel.value === 'Si') {
+            emailCheckIds.push('otro_apoderado_email');
         }
+        emailCheckIds.forEach((eid) => {
+            const ef = document.getElementById(eid);
+            if (ef && ef.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ef.value.trim())) {
+                showFieldError(ef, 'Ingrese un correo electrónico válido.');
+                missingItems.push(`Correo electrónico válido (${getFieldLabelText(ef)})`);
+            }
+        });
 
         // Validar documentos del expediente según corresponda
         document.querySelectorAll('.doc-file-input').forEach((docInput) => {
@@ -457,11 +517,31 @@ document.addEventListener('DOMContentLoaded', () => {
         const nivel = nivelSelect.value;
         const grado = gradoSelect.value;
         const anio = document.getElementById('anio_lectivo').value;
-        const ppffNom = document.getElementById('ppff_nombres').value.trim();
-        const ppffApe = document.getElementById('ppff_apellidos').value.trim();
-        const ppffPar = document.getElementById('ppff_parentesco').value;
-        const celular = document.getElementById('ppff_celular').value.trim();
-        const email = document.getElementById('ppff_email').value.trim();
+        let ppffNom = '';
+        let ppffApe = '';
+        let ppffPar = '';
+        let celular = '';
+        let email = '';
+
+        if (tieneOtroApoderadoSel && tieneOtroApoderadoSel.value === 'Si') {
+            ppffNom = document.getElementById('otro_apoderado_nombres').value.trim();
+            ppffApe = document.getElementById('otro_apoderado_apellidos').value.trim();
+            ppffPar = document.getElementById('otro_apoderado_parentesco').value.trim() || 'Apoderado legal';
+            celular = document.getElementById('otro_apoderado_celular').value.trim();
+            email = document.getElementById('otro_apoderado_email').value.trim();
+        } else if (apoderadoPrincipalSel && apoderadoPrincipalSel.value === 'Padre') {
+            ppffNom = document.getElementById('padre_nombres').value.trim();
+            ppffApe = document.getElementById('padre_apellidos').value.trim();
+            ppffPar = 'Padre';
+            celular = document.getElementById('padre_celular').value.trim();
+            email = document.getElementById('padre_email').value.trim();
+        } else {
+            ppffNom = document.getElementById('madre_nombres').value.trim();
+            ppffApe = document.getElementById('madre_apellidos').value.trim();
+            ppffPar = 'Madre';
+            celular = document.getElementById('madre_celular').value.trim();
+            email = document.getElementById('madre_email').value.trim();
+        }
 
         let totalDocs = 0;
         document.querySelectorAll('.doc-file-input').forEach((inp) => {

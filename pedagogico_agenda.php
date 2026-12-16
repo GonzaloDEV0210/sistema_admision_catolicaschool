@@ -102,9 +102,9 @@ $mesesEs = [
 ];
 $monthTitle = $mesesEs[(int) date('n', $mondayTs)] . ' ' . date('Y', $mondayTs);
 
-$horarios    = getMediaHoraSlots('08:00', '17:45');
-$slotsInicio = getMediaHoraSlots('08:00', '17:45');
-$slotsFin    = getMediaHoraSlots('08:15', '18:00');
+$horarios    = getPedagogicoSlots();
+$slotsInicio = $horarios;
+$slotsFin    = getMediaHoraSlots('07:45', '15:00', 15);
 
 $filtroNivel = $nivelAsignado ?? trim((string) ($_GET['nivel'] ?? ''));
 if ($nivelAsignado === null && !in_array($filtroNivel, ['', 'Inicial', 'Primaria', 'Secundaria'], true)) {

@@ -25,11 +25,12 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha)) {
 
 $pdo = getDbConnection();
 $holiday = getHolidayInfo($pdo, $fecha);
-$slotsInicio = getMediaHoraSlots('08:00', '17:45');
+$slotsDef = getCentriaSlotsForDate($fecha);
 $slots = [];
 
-foreach ($slotsInicio as $h) {
-    $hFin = substr(defaultEndTime($h . ':00'), 0, 5);
+foreach ($slotsDef as $sd) {
+    $h = $sd['hora'];
+    $hFin = $sd['hora_fin'];
     $info = checkCentriaSlotAvailability($pdo, $fecha, $h, $hFin, $ignoreId > 0 ? $ignoreId : null);
     $slots[] = [
         'hora'             => $h,

@@ -6,6 +6,7 @@ header('Content-Type: application/json; charset=utf-8');
 require_once __DIR__ . '/config/app.php';
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/includes/drive_client.php';
+require_once __DIR__ . '/includes/mailer.php';
 
 function jsonResponse(bool $ok, int $statusCode, string $message, array $data = []): void
 {
@@ -35,14 +36,67 @@ $anioLectivo         = (int) ($_POST['anio_lectivo'] ?? 2027);
 $provieneOtroColegio = ($_POST['proviene_otro_colegio'] ?? 'Si') === 'No' ? 'No' : 'Si';
 $colegioProcedencia  = trim((string) ($_POST['colegio_procedencia'] ?? ''));
 
-$ppffParentesco      = trim((string) ($_POST['ppff_parentesco'] ?? ''));
-$ppffNombres         = trim((string) ($_POST['ppff_nombres'] ?? ''));
-$ppffApellidos       = trim((string) ($_POST['ppff_apellidos'] ?? ''));
-$ppffTipoDoc         = trim((string) ($_POST['ppff_tipo_doc'] ?? 'DNI'));
-$ppffNumDoc          = trim((string) ($_POST['ppff_num_doc'] ?? ''));
-$ppffCelular         = trim((string) ($_POST['ppff_celular'] ?? ''));
-$ppffEmail           = trim((string) ($_POST['ppff_email'] ?? ''));
+$padreNombres        = trim((string) ($_POST['padre_nombres'] ?? ''));
+$padreApellidos      = trim((string) ($_POST['padre_apellidos'] ?? ''));
+$padreTipoDoc        = trim((string) ($_POST['padre_tipo_doc'] ?? 'DNI'));
+$padreNumDoc         = trim((string) ($_POST['padre_num_doc'] ?? ''));
+$padreCelular        = trim((string) ($_POST['padre_celular'] ?? ''));
+$padreEmail          = trim((string) ($_POST['padre_email'] ?? ''));
+
+$madreNombres        = trim((string) ($_POST['madre_nombres'] ?? ''));
+$madreApellidos      = trim((string) ($_POST['madre_apellidos'] ?? ''));
+$madreTipoDoc        = trim((string) ($_POST['madre_tipo_doc'] ?? 'DNI'));
+$madreNumDoc         = trim((string) ($_POST['madre_num_doc'] ?? ''));
+$madreCelular        = trim((string) ($_POST['madre_celular'] ?? ''));
+$madreEmail          = trim((string) ($_POST['madre_email'] ?? ''));
+
+$tieneOtroApoderado  = ($_POST['tiene_otro_apoderado'] ?? 'No') === 'Si' ? 'Si' : 'No';
+$apoderadoPrincipal  = trim((string) ($_POST['apoderado_principal'] ?? ''));
+
+$otroParentesco      = trim((string) ($_POST['otro_apoderado_parentesco'] ?? ''));
+$otroNombres         = trim((string) ($_POST['otro_apoderado_nombres'] ?? ''));
+$otroApellidos       = trim((string) ($_POST['otro_apoderado_apellidos'] ?? ''));
+$otroTipoDoc         = trim((string) ($_POST['otro_apoderado_tipo_doc'] ?? 'DNI'));
+$otroNumDoc          = trim((string) ($_POST['otro_apoderado_num_doc'] ?? ''));
+$otroCelular         = trim((string) ($_POST['otro_apoderado_celular'] ?? ''));
+$otroEmail           = trim((string) ($_POST['otro_apoderado_email'] ?? ''));
+
 $ppffDistrito        = trim((string) ($_POST['ppff_distrito'] ?? ''));
+
+if ($tieneOtroApoderado === 'Si') {
+    $apoderadoPrincipal = 'Otro';
+    $ppffParentesco     = 'Apoderado';
+    $ppffNombres        = $otroNombres;
+    $ppffApellidos      = $otroApellidos;
+    $ppffTipoDoc        = $otroTipoDoc;
+    $ppffNumDoc         = $otroNumDoc;
+    $ppffCelular        = $otroCelular;
+    $ppffEmail          = $otroEmail;
+} elseif ($apoderadoPrincipal === 'Padre') {
+    $ppffParentesco     = 'Padre';
+    $ppffNombres        = $padreNombres;
+    $ppffApellidos      = $padreApellidos;
+    $ppffTipoDoc        = $padreTipoDoc;
+    $ppffNumDoc         = $padreNumDoc;
+    $ppffCelular        = $padreCelular;
+    $ppffEmail          = $padreEmail;
+} elseif ($apoderadoPrincipal === 'Madre') {
+    $ppffParentesco     = 'Madre';
+    $ppffNombres        = $madreNombres;
+    $ppffApellidos      = $madreApellidos;
+    $ppffTipoDoc        = $madreTipoDoc;
+    $ppffNumDoc         = $madreNumDoc;
+    $ppffCelular        = $madreCelular;
+    $ppffEmail          = $madreEmail;
+} else {
+    $ppffParentesco     = '';
+    $ppffNombres        = '';
+    $ppffApellidos      = '';
+    $ppffTipoDoc        = 'DNI';
+    $ppffNumDoc         = '';
+    $ppffCelular        = '';
+    $ppffEmail          = '';
+}
 
 $medioContacto       = trim((string) ($_POST['medio_contacto'] ?? ''));
 $tieneHermanos       = ($_POST['tiene_hermanos'] ?? 'No') === 'Si' ? 'Si' : 'No';
@@ -62,13 +116,27 @@ $required = [
     'Género'                   => $postulanteGenero,
     'Nivel de postulación'     => $nivelPostulacion,
     'Grado de postulación'     => $gradoPostulacion,
-    'Parentesco del apoderado' => $ppffParentesco,
-    'Nombres del apoderado'    => $ppffNombres,
-    'Apellidos del apoderado'  => $ppffApellidos,
-    'Documento del apoderado'  => $ppffNumDoc,
-    'Celular / WhatsApp'       => $ppffCelular,
-    'Correo electrónico'       => $ppffEmail,
+    'Nombres del padre'        => $padreNombres,
+    'Apellidos del padre'      => $padreApellidos,
+    'Documento del padre'      => $padreNumDoc,
+    'Celular del padre'        => $padreCelular,
+    'Correo del padre'         => $padreEmail,
+    'Nombres de la madre'      => $madreNombres,
+    'Apellidos de la madre'    => $madreApellidos,
+    'Documento de la madre'    => $madreNumDoc,
+    'Celular de la madre'      => $madreCelular,
+    'Correo de la madre'       => $madreEmail,
+    'Apoderado Legal Principal'=> $apoderadoPrincipal,
 ];
+
+if ($tieneOtroApoderado === 'Si') {
+    $required['Vínculo / Parentesco del apoderado'] = $otroParentesco;
+    $required['Nombres del apoderado legal']        = $otroNombres;
+    $required['Apellidos del apoderado legal']      = $otroApellidos;
+    $required['Documento del apoderado legal']      = $otroNumDoc;
+    $required['Celular del apoderado legal']        = $otroCelular;
+    $required['Correo del apoderado legal']         = $otroEmail;
+}
 
 foreach ($required as $label => $value) {
     if ($value === '') {
@@ -76,8 +144,14 @@ foreach ($required as $label => $value) {
     }
 }
 
-if (!filter_var($ppffEmail, FILTER_VALIDATE_EMAIL)) {
-    jsonResponse(false, 422, 'El correo electrónico ingresado no es válido.');
+if (!filter_var($padreEmail, FILTER_VALIDATE_EMAIL)) {
+    jsonResponse(false, 422, 'El correo electrónico del padre no es válido.');
+}
+if (!filter_var($madreEmail, FILTER_VALIDATE_EMAIL)) {
+    jsonResponse(false, 422, 'El correo electrónico de la madre no es válido.');
+}
+if ($tieneOtroApoderado === 'Si' && !filter_var($otroEmail, FILTER_VALIDATE_EMAIL)) {
+    jsonResponse(false, 422, 'El correo electrónico del apoderado legal no es válido.');
 }
 
 // 3. Validar primer campo obligatorio especial: Check del Brochure
@@ -304,6 +378,11 @@ try {
         anio_lectivo, proviene_otro_colegio, colegio_procedencia,
         ppff_parentesco, ppff_nombres, ppff_apellidos, ppff_tipo_doc, ppff_num_doc,
         ppff_celular, ppff_email, ppff_distrito,
+        padre_nombres, padre_apellidos, padre_tipo_doc, padre_num_doc, padre_celular, padre_email,
+        madre_nombres, madre_apellidos, madre_tipo_doc, madre_num_doc, madre_celular, madre_email,
+        tiene_otro_apoderado, apoderado_principal,
+        otro_apoderado_parentesco, otro_apoderado_nombres, otro_apoderado_apellidos,
+        otro_apoderado_tipo_doc, otro_apoderado_num_doc, otro_apoderado_celular, otro_apoderado_email,
         medio_contacto, tiene_hermanos, situacion_laboral, observaciones,
         acepto_brochure, brochure_aceptado_at,
         comprobante_path, comprobante_nombre_original, comprobante_mime,
@@ -315,6 +394,11 @@ try {
         :anio_lectivo, :proviene_otro_colegio, :colegio_procedencia,
         :ppff_parentesco, :ppff_nombres, :ppff_apellidos, :ppff_tipo_doc, :ppff_num_doc,
         :ppff_celular, :ppff_email, :ppff_distrito,
+        :padre_nombres, :padre_apellidos, :padre_tipo_doc, :padre_num_doc, :padre_celular, :padre_email,
+        :madre_nombres, :madre_apellidos, :madre_tipo_doc, :madre_num_doc, :madre_celular, :madre_email,
+        :tiene_otro_apoderado, :apoderado_principal,
+        :otro_apoderado_parentesco, :otro_apoderado_nombres, :otro_apoderado_apellidos,
+        :otro_apoderado_tipo_doc, :otro_apoderado_num_doc, :otro_apoderado_celular, :otro_apoderado_email,
         :medio_contacto, :tiene_hermanos, :situacion_laboral, :observaciones,
         1, NOW(),
         :comprobante_path, :comprobante_nombre_original, :comprobante_mime,
@@ -345,6 +429,27 @@ try {
         ':ppff_celular'                => $ppffCelular,
         ':ppff_email'                  => $ppffEmail,
         ':ppff_distrito'               => $ppffDistrito !== '' ? $ppffDistrito : null,
+        ':padre_nombres'               => $padreNombres,
+        ':padre_apellidos'             => $padreApellidos,
+        ':padre_tipo_doc'              => in_array($padreTipoDoc, ['DNI', 'CE', 'PASAPORTE'], true) ? $padreTipoDoc : 'DNI',
+        ':padre_num_doc'               => $padreNumDoc,
+        ':padre_celular'               => $padreCelular,
+        ':padre_email'                 => $padreEmail,
+        ':madre_nombres'               => $madreNombres,
+        ':madre_apellidos'             => $madreApellidos,
+        ':madre_tipo_doc'              => in_array($madreTipoDoc, ['DNI', 'CE', 'PASAPORTE'], true) ? $madreTipoDoc : 'DNI',
+        ':madre_num_doc'               => $madreNumDoc,
+        ':madre_celular'               => $madreCelular,
+        ':madre_email'                 => $madreEmail,
+        ':tiene_otro_apoderado'        => $tieneOtroApoderado,
+        ':apoderado_principal'         => in_array($apoderadoPrincipal, ['Padre', 'Madre', 'Otro'], true) ? $apoderadoPrincipal : 'Madre',
+        ':otro_apoderado_parentesco'   => $tieneOtroApoderado === 'Si' ? $otroParentesco : null,
+        ':otro_apoderado_nombres'      => $tieneOtroApoderado === 'Si' ? $otroNombres : null,
+        ':otro_apoderado_apellidos'    => $tieneOtroApoderado === 'Si' ? $otroApellidos : null,
+        ':otro_apoderado_tipo_doc'     => $tieneOtroApoderado === 'Si' ? (in_array($otroTipoDoc, ['DNI', 'CE', 'PASAPORTE'], true) ? $otroTipoDoc : 'DNI') : null,
+        ':otro_apoderado_num_doc'      => $tieneOtroApoderado === 'Si' ? $otroNumDoc : null,
+        ':otro_apoderado_celular'      => $tieneOtroApoderado === 'Si' ? $otroCelular : null,
+        ':otro_apoderado_email'        => $tieneOtroApoderado === 'Si' ? $otroEmail : null,
         ':medio_contacto'              => $medioContacto !== '' ? $medioContacto : null,
         ':tiene_hermanos'              => $tieneHermanos,
         ':situacion_laboral'           => $situacionLaboral,
@@ -378,6 +483,13 @@ try {
     }
 
     $pdo->commit();
+
+    // Enviar correo de agradecimiento y confirmación de recepción a los padres/apoderado
+    try {
+        enviarCorreoAgradecimientoPostulacion($pdo, $postulacionId);
+    } catch (Throwable $mailErr) {
+        // No interrumpir la confirmación del registro si el envío de correo falla
+    }
 
     jsonResponse(true, 201, 'Postulación registrada correctamente.', [
         'codigo_seguimiento' => $codigoSeguimiento,

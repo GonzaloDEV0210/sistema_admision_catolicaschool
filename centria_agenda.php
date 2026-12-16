@@ -148,9 +148,10 @@ $mesesEs = [
 ];
 $monthTitle = $mesesEs[(int) date('n', $mondayTs)] . ' ' . date('Y', $mondayTs);
 
-$horarios = getMediaHoraSlots('08:00', '17:45');
-$slotsInicio = getMediaHoraSlots('08:00', '17:45');
-$slotsFin    = getMediaHoraSlots('08:15', '18:00');
+$gridSlots   = getCentriaGridSlots();
+$horarios    = array_column($gridSlots, 'hora');
+$slotsInicio = $horarios;
+$slotsFin    = array_column($gridSlots, 'hora_fin');
 
 // Filtro de psicólogo para Nicole / Super Admin
 $filtroPsi = 0;
@@ -190,12 +191,13 @@ if ($canViewOwn) {
     $stmtC = $pdo->prepare($sqlCitas);
     $stmtC->execute($cParams);
     foreach ($stmtC->fetchAll() as $c) {
-        $cIni = $c['entrevista_centria_hora'] ?: '08:00:00';
-        $cFin = $c['entrevista_centria_hora_fin'] ?: defaultEndTime($cIni);
+        $cIni = $c['entrevista_centria_hora'] ?: '16:20:00';
+        $cFin = $c['entrevista_centria_hora_fin'] ?: defaultEndTimeCentria($cIni);
         $c['rango_str'] = substr($cIni, 0, 5) . ' - ' . substr($cFin, 0, 5);
-        foreach ($horarios as $hItem) {
+        foreach ($gridSlots as $gs) {
+            $hItem = $gs['hora'];
             $sIni = $hItem . ':00';
-            $sFin = defaultEndTime($sIni);
+            $sFin = $gs['hora_fin'] . ':00';
             if (timeRangesOverlap($sIni, $sFin, $cIni, $cFin)) {
                 $citasPorSlot[$c['entrevista_centria_fecha']][$hItem][] = $c;
             }
@@ -221,11 +223,12 @@ if ($canViewOwn) {
             }
         } else {
             $bIni = $b['hora'];
-            $bFin = $b['hora_fin'] ?: defaultEndTime($bIni);
+            $bFin = $b['hora_fin'] ?: defaultEndTimeCentria($bIni);
             $b['rango_str'] = substr($bIni, 0, 5) . ' - ' . substr($bFin, 0, 5);
-            foreach ($horarios as $hItem) {
+            foreach ($gridSlots as $gs) {
+                $hItem = $gs['hora'];
                 $sIni = $hItem . ':00';
-                $sFin = defaultEndTime($sIni);
+                $sFin = $gs['hora_fin'] . ':00';
                 if (timeRangesOverlap($sIni, $sFin, $bIni, $bFin)) {
                     $bloqueosPorSlot[$b['fecha']][$hItem][] = $b;
                 }
@@ -244,7 +247,7 @@ if ($canViewOwn) {
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/panel.css?v=3">
+    <link rel="stylesheet" href="assets/css/panel.css?v=5">
 </head>
 <body>
     <?php require __DIR__ . '/includes/navbar.php'; ?>
@@ -307,129 +310,127 @@ if ($canViewOwn) {
                 </div>
             </div>
 
-            <div class="gcal-grid-wrap">
-                <table class="gcal-table">
-                    <thead>
-                        <tr>
-                            <th>Hora</th>
-                            <?php foreach ($dias as $d): ?>
-                                <?php
-                                $hDay = $d['holiday'];
-                                $thClasses = [];
-                                if ($d['today']) $thClasses[] = 'is-today';
-                                if ($hDay !== null) {
-                                    $thClasses[] = 'is-holiday';
-                                    if ($hDay['liberado']) $thClasses[] = 'is-holiday-liberated';
-                                }
-                                ?>
-                                <th class="<?= implode(' ', $thClasses) ?>">
-                                    <div><?= htmlspecialchars($d['label']) ?></div>
-                                    <div class="gcal-day-num"><?= htmlspecialchars($d['num']) ?></div>
-                                    <?php if ($hDay !== null): ?>
-                                        <div>
-                                            <span class="gcal-holiday-badge" title="<?= htmlspecialchars($hDay['nombre']) ?>">
-                                                <?= htmlspecialchars($hDay['nombre']) ?><?= $hDay['liberado'] ? ' · Liberado' : '' ?>
-                                            </span>
-                                        </div>
-                                        <?php if ($isManager): ?>
-                                            <form method="POST" action="centria_agenda.php?semana=<?= urlencode($dias[0]['fecha']) ?>&psicologo_id=<?= $filtroPsi ?>" style="margin:0;">
-                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
-                                                <input type="hidden" name="fecha" value="<?= htmlspecialchars($d['fecha']) ?>">
-                                                <?php if ($hDay['liberado']): ?>
-                                                    <input type="hidden" name="action" value="bloquear_feriado">
-                                                    <button type="submit" class="gcal-holiday-btn is-relock" title="Volver a bloquear este feriado todo el día">Bloquear feriado</button>
-                                                <?php else: ?>
-                                                    <input type="hidden" name="action" value="liberar_feriado">
-                                                    <button type="submit" class="gcal-holiday-btn" title="Habilitar atención en este día feriado">Liberar día</button>
-                                                <?php endif; ?>
-                                            </form>
-                                        <?php endif; ?>
-                                    <?php endif; ?>
-                                </th>
-                            <?php endforeach; ?>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($horarios as $h): ?>
-                            <tr>
-                                <td class="gcal-time-cell"><?= htmlspecialchars($h) ?></td>
-                                <?php foreach ($dias as $d): ?>
-                                    <?php
-                                    $f = $d['fecha'];
-                                    $hDay = $d['holiday'];
-                                    $isHolidayLocked = ($hDay !== null && !$hDay['liberado']);
-                                    $hFinSlot = substr(defaultEndTime($h . ':00'), 0, 5);
-                                    $slot = checkCentriaSlotAvailability($pdo, $f, $h, $hFinSlot);
-                                    $citasHere = $citasPorSlot[$f][$h] ?? [];
-                                    $bloqsHere = $bloqueosPorSlot[$f][$h] ?? [];
-                                    $cellEditable = $canEditCal && !$isHolidayLocked;
-                                    ?>
-                                    <td
-                                        class="gcal-slot-cell <?= $cellEditable ? 'clickable' : '' ?> <?= $isHolidayLocked ? 'is-holiday' : '' ?>"
-                                        <?php if ($cellEditable): ?>
-                                            data-fecha="<?= htmlspecialchars($f) ?>"
-                                            data-hora="<?= htmlspecialchars($h) ?>"
-                                        <?php endif; ?>
-                                    >
-                                        <?php if ($isHolidayLocked): ?>
-                                            <div class="gcal-event ev-feriado" title="Feriado: <?= htmlspecialchars($hDay['nombre']) ?> (Todo el día bloqueado)">
-                                                <span>Feriado: <?= htmlspecialchars($hDay['nombre']) ?></span>
-                                            </div>
-                                        <?php elseif (!$canViewOwn): ?>
-                                            <!-- Vista para Asesoras y Jefa: solo disponibilidad general -->
-                                            <?php if ($slot['status'] === 'disponible'): ?>
-                                                <div class="gcal-event ev-libre">Disponible</div>
-                                            <?php elseif ($slot['status'] === 'copado'): ?>
-                                                <div class="gcal-event ev-copado">No disponible</div>
+            <div class="week-cols-wrap">
+                <div class="week-cols-grid">
+                    <?php foreach ($dias as $d): ?>
+                        <?php
+                        $f = $d['fecha'];
+                        $hDay = $d['holiday'];
+                        $isHolidayLocked = ($hDay !== null && !$hDay['liberado']);
+                        $daySlots = getCentriaSlotsForDate($f);
+                        $headClasses = ['week-day-head'];
+                        if ($d['today']) $headClasses[] = 'is-today';
+                        if ($hDay !== null) {
+                            $headClasses[] = 'is-holiday';
+                            if ($hDay['liberado']) $headClasses[] = 'is-holiday-liberated';
+                        }
+                        ?>
+                        <div class="week-day-col">
+                            <div class="<?= implode(' ', $headClasses) ?>">
+                                <div><?= htmlspecialchars($d['label']) ?></div>
+                                <div class="gcal-day-num"><?= htmlspecialchars($d['num']) ?></div>
+                                <?php if ($hDay !== null): ?>
+                                    <div>
+                                        <span class="gcal-holiday-badge" title="<?= htmlspecialchars($hDay['nombre']) ?>">
+                                            <?= htmlspecialchars($hDay['nombre']) ?><?= $hDay['liberado'] ? ' · Liberado' : '' ?>
+                                        </span>
+                                    </div>
+                                    <?php if ($isManager): ?>
+                                        <form method="POST" action="centria_agenda.php?semana=<?= urlencode($dias[0]['fecha']) ?>&psicologo_id=<?= $filtroPsi ?>" style="margin:4px 0 0;">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                                            <input type="hidden" name="fecha" value="<?= htmlspecialchars($d['fecha']) ?>">
+                                            <?php if ($hDay['liberado']): ?>
+                                                <input type="hidden" name="action" value="bloquear_feriado">
+                                                <button type="submit" class="gcal-holiday-btn is-relock" title="Volver a bloquear este feriado todo el día">Bloquear feriado</button>
                                             <?php else: ?>
-                                                <div class="gcal-event ev-interno" title="<?= htmlspecialchars($slot['reason']) ?>">Bloqueado</div>
+                                                <input type="hidden" name="action" value="liberar_feriado">
+                                                <button type="submit" class="gcal-holiday-btn" title="Habilitar atención en este día feriado">Liberar día</button>
                                             <?php endif; ?>
-                                        <?php else: ?>
-                                            <!-- Vista para Nicole Ismodes, Psicólogos y Super Admin -->
-                                            <?php foreach ($citasHere as $c): ?>
-                                                <div class="gcal-event ev-postulante" title="<?= htmlspecialchars($c['codigo_seguimiento'] . ' (' . $c['rango_str'] . ')') ?>">
-                                                    <span>
-                                                        <?= htmlspecialchars($c['postulante_nombres']) ?> (<?= htmlspecialchars($c['rango_str']) ?>)
-                                                        <br><small style="font-weight:500;"><?= htmlspecialchars($c['psicologo_nombre'] ?: 'Sin asignar') ?></small>
-                                                    </span>
-                                                </div>
-                                            <?php endforeach; ?>
-
-                                            <?php foreach ($bloqsHere as $b): ?>
-                                                <div class="gcal-event ev-interno">
-                                                    <span>
-                                                        <?= htmlspecialchars($b['motivo'] ?: 'Bloqueado') ?> (<?= htmlspecialchars($b['rango_str']) ?>)
-                                                        <?php if (!empty($b['psicologo_nombre'])): ?>
-                                                            <br><small style="font-weight:500;"><?= htmlspecialchars($b['psicologo_nombre']) ?></small>
-                                                        <?php else: ?>
-                                                            <br><small style="font-weight:500;">Todo Centria</small>
-                                                        <?php endif; ?>
-                                                    </span>
-                                                    <?php if ($isManager): ?>
-                                                        <form method="POST" action="centria_agenda.php?semana=<?= urlencode($dias[0]['fecha']) ?>&psicologo_id=<?= $filtroPsi ?>" style="margin:0;" onclick="event.stopPropagation();">
-                                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
-                                                            <input type="hidden" name="action" value="delete_block">
-                                                            <input type="hidden" name="block_id" value="<?= (int) $b['id'] ?>">
-                                                            <button type="submit" class="gcal-del-btn" title="Eliminar bloqueo">&times;</button>
-                                                        </form>
-                                                    <?php endif; ?>
-                                                </div>
-                                            <?php endforeach; ?>
-
-                                            <?php if ($filtroPsi === 0): ?>
+                                        </form>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </div>
+                            <div class="week-day-body">
+                                <?php if ($isHolidayLocked): ?>
+                                    <div class="gcal-event ev-feriado" title="Feriado: <?= htmlspecialchars($hDay['nombre']) ?> (Todo el día bloqueado)">
+                                        <span>Feriado: <?= htmlspecialchars($hDay['nombre']) ?> (Todo el día bloqueado)</span>
+                                    </div>
+                                <?php elseif (empty($daySlots)): ?>
+                                    <div style="color:#94a3b8; font-size:0.78rem; text-align:center; padding:12px 0;">Sin horario de atención</div>
+                                <?php else: ?>
+                                    <?php foreach ($daySlots as $ds): ?>
+                                        <?php
+                                        $h = $ds['hora'];
+                                        $hFinSlot = $ds['hora_fin'];
+                                        $slot = checkCentriaSlotAvailability($pdo, $f, $h, $hFinSlot);
+                                        $citasHere = $citasPorSlot[$f][$h] ?? [];
+                                        $bloqsHere = $bloqueosPorSlot[$f][$h] ?? [];
+                                        $cellEditable = $canEditCal && !$isHolidayLocked;
+                                        ?>
+                                        <div
+                                            class="week-slot-card gcal-slot-cell <?= $cellEditable ? 'clickable' : '' ?>"
+                                            <?php if ($cellEditable): ?>
+                                                data-fecha="<?= htmlspecialchars($f) ?>"
+                                                data-hora="<?= htmlspecialchars($h) ?>"
+                                            <?php endif; ?>
+                                        >
+                                            <div class="week-slot-time"><?= htmlspecialchars($h . ' - ' . $hFinSlot) ?></div>
+                                            <?php if (!$canViewOwn): ?>
+                                                <!-- Vista para Asesoras y Jefa: solo disponibilidad general -->
                                                 <?php if ($slot['status'] === 'disponible'): ?>
-                                                    <div class="gcal-event ev-libre">+ <?= (int) $slot['libres'] ?> libre(s)</div>
-                                                <?php elseif ($slot['status'] === 'copado' && count($citasHere) === 0 && count($bloqsHere) === 0): ?>
-                                                    <div class="gcal-event ev-copado">Copado</div>
+                                                    <div class="gcal-event ev-libre">Disponible</div>
+                                                <?php elseif ($slot['status'] === 'copado'): ?>
+                                                    <div class="gcal-event ev-copado">No disponible</div>
+                                                <?php else: ?>
+                                                    <div class="gcal-event ev-interno" title="<?= htmlspecialchars($slot['reason']) ?>">Bloqueado</div>
+                                                <?php endif; ?>
+                                            <?php else: ?>
+                                                <!-- Vista para Nicole Ismodes, Psicólogos y Super Admin -->
+                                                <?php foreach ($citasHere as $c): ?>
+                                                    <div class="gcal-event ev-postulante" title="<?= htmlspecialchars($c['codigo_seguimiento'] . ' (' . $c['rango_str'] . ')') ?>">
+                                                        <span>
+                                                            <?= htmlspecialchars($c['postulante_nombres']) ?> (<?= htmlspecialchars($c['rango_str']) ?>)
+                                                            <br><small style="font-weight:500;"><?= htmlspecialchars($c['psicologo_nombre'] ?: 'Sin asignar') ?></small>
+                                                        </span>
+                                                    </div>
+                                                <?php endforeach; ?>
+
+                                                <?php foreach ($bloqsHere as $b): ?>
+                                                    <div class="gcal-event ev-interno">
+                                                        <span>
+                                                            <?= htmlspecialchars($b['motivo'] ?: 'Bloqueado') ?> (<?= htmlspecialchars($b['rango_str']) ?>)
+                                                            <?php if (!empty($b['psicologo_nombre'])): ?>
+                                                                <br><small style="font-weight:500;"><?= htmlspecialchars($b['psicologo_nombre']) ?></small>
+                                                            <?php else: ?>
+                                                                <br><small style="font-weight:500;">Todo Centria</small>
+                                                            <?php endif; ?>
+                                                        </span>
+                                                        <?php if ($isManager): ?>
+                                                            <form method="POST" action="centria_agenda.php?semana=<?= urlencode($dias[0]['fecha']) ?>&psicologo_id=<?= $filtroPsi ?>" style="margin:0;" onclick="event.stopPropagation();">
+                                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                                                                <input type="hidden" name="action" value="delete_block">
+                                                                <input type="hidden" name="block_id" value="<?= (int) $b['id'] ?>">
+                                                                <button type="submit" class="gcal-del-btn" title="Eliminar bloqueo">&times;</button>
+                                                            </form>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                <?php endforeach; ?>
+
+                                                <?php if ($filtroPsi === 0): ?>
+                                                    <?php if ($slot['status'] === 'disponible'): ?>
+                                                        <div class="gcal-event ev-libre">+ <?= (int) $slot['libres'] ?> libre(s)</div>
+                                                    <?php elseif ($slot['status'] === 'copado' && count($citasHere) === 0 && count($bloqsHere) === 0): ?>
+                                                        <div class="gcal-event ev-copado">Copado</div>
+                                                    <?php endif; ?>
                                                 <?php endif; ?>
                                             <?php endif; ?>
-                                        <?php endif; ?>
-                                    </td>
-                                <?php endforeach; ?>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
             </div>
         </section>
     </main>
@@ -512,7 +513,7 @@ if ($canViewOwn) {
                     return;
                 }
                 const [h, m] = startVal.split(':').map(Number);
-                const tot = h * 60 + m + 15;
+                const tot = h * 60 + m + 40;
                 const nh = String(Math.floor(tot / 60)).padStart(2, '0');
                 const nm = String(tot % 60).padStart(2, '0');
                 cHoraFin.value = `${nh}:${nm}`;
