@@ -469,24 +469,41 @@ function buildFormalReportPdf(string $docTitle, string $fechaHeader, array $p, a
         ? trim($gradoStr . ' - ' . $nivelStr)
         : $gradoStr;
 
+    $encuesta = !empty($p['encuesta_json']) ? (json_decode((string) $p['encuesta_json'], true) ?: []) : [];
+    $edadStr  = trim((string) ($encuesta['postulante_edad'] ?? ''));
+    if ($edadStr === '' && !empty($p['postulante_fecha_nac'])) {
+        try {
+            $dNac = new DateTimeImmutable((string) $p['postulante_fecha_nac']);
+            $edadStr = $dNac->diff(new DateTimeImmutable('today'))->y . ' años';
+        } catch (Throwable $e) {
+            $edadStr = '-';
+        }
+    }
+    $dirStr = trim((string) ($encuesta['postulante_direccion'] ?? ''));
+
     $drawCellRow([
         ['label' => 'Nombres y Apellidos:', 'value' => $postNombre, 'ratio' => 0.68],
         ['label' => 'Género:', 'value' => $generoStr, 'ratio' => 0.32],
     ]);
     $drawCellRow([
-        ['label' => 'F. de Nacimiento:', 'value' => $fNac, 'ratio' => 0.32],
-        ['label' => 'Código:', 'value' => (string) ($p['codigo_seguimiento'] ?? '-'), 'ratio' => 0.31],
-        ['label' => 'Postulante para:', 'value' => $postPara, 'ratio' => 0.37],
+        ['label' => 'F. de Nacimiento:', 'value' => $fNac . ($edadStr !== '' ? " ({$edadStr})" : ''), 'ratio' => 0.38],
+        ['label' => 'Código:', 'value' => (string) ($p['codigo_seguimiento'] ?? '-'), 'ratio' => 0.27],
+        ['label' => 'Postulante para:', 'value' => $postPara, 'ratio' => 0.35],
     ]);
     $drawCellRow([
         ['label' => 'Documento:', 'value' => trim(($p['postulante_tipo_doc'] ?? 'DNI') . ' ' . ($p['postulante_num_doc'] ?? '-')), 'ratio' => 0.32],
         ['label' => 'I.E. de Procedencia:', 'value' => (string) (($p['colegio_procedencia'] ?? '') ?: 'No aplica / Primer ingreso'), 'ratio' => 0.68],
     ]);
     $drawCellRow([
-        ['label' => '¿Tiene hermanos?:', 'value' => (string) ($p['tiene_hermanos'] ?? 'No'), 'ratio' => 0.32],
-        ['label' => 'Año lectivo:', 'value' => (string) ($p['anio_lectivo'] ?? '2027'), 'ratio' => 0.31],
+        ['label' => '¿Tiene hermanos?:', 'value' => (string) ($p['tiene_hermanos'] ?? 'No') . (!empty($encuesta['lugar_hermanos']) ? ' (' . $encuesta['lugar_hermanos'] . ')' : ''), 'ratio' => 0.36],
+        ['label' => 'Año lectivo:', 'value' => (string) ($p['anio_lectivo'] ?? '2027'), 'ratio' => 0.27],
         ['label' => 'Distrito:', 'value' => (string) (($p['ppff_distrito'] ?? '') ?: '-'), 'ratio' => 0.37],
     ]);
+    if ($dirStr !== '') {
+        $drawCellRow([
+            ['label' => 'Dirección actual:', 'value' => $dirStr, 'ratio' => 1.0],
+        ]);
+    }
 
     $drawGrayBanner('DATOS DEL PADRE / MADRE / APODERADO', true);
     $ppffNombre = trim(($p['ppff_nombres'] ?? '') . ' ' . ($p['ppff_apellidos'] ?? ''));

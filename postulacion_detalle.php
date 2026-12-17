@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/auth.php';
+require_once __DIR__ . '/includes/drive_client.php';
 
 $user = requireLogin();
 $activePage = 'panel';
@@ -104,6 +105,80 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->execute([':id' => $id]);
                 $postulacion = $stmt->fetch();
             }
+        } elseif ($action === 'generar_link_subsanacion') {
+            $mPagado = max(0.0, (float) ($_POST['monto_pagado'] ?? 0));
+            $mFalta  = max(0.01, (float) ($_POST['monto_faltante'] ?? max(0, 100 - $mPagado)));
+            $obsSub  = trim((string) ($_POST['observacion'] ?? ''));
+            $tokenSub = bin2hex(random_bytes(24));
+
+            $insSub = $pdo->prepare(
+                'INSERT INTO pago_subsanaciones (postulacion_id, token, monto_pagado, monto_faltante, observacion, creado_por)
+                 VALUES (:pid, :tok, :mp, :mf, :obs, :uid)'
+            );
+            $insSub->execute([
+                ':pid' => $id,
+                ':tok' => $tokenSub,
+                ':mp'  => $mPagado,
+                ':mf'  => $mFalta,
+                ':obs' => $obsSub !== '' ? $obsSub : null,
+                ':uid' => (int) $user['id'],
+            ]);
+            $flashSuccess = 'Enlace de subsanación generado correctamente. Copie el enlace de abajo y compártalo con la familia.';
+        } elseif ($action === 'subir_voucher_diferencia') {
+            if (!isset($_FILES['voucher_diferencia']) || $_FILES['voucher_diferencia']['error'] !== UPLOAD_ERR_OK) {
+                $flashError = 'Seleccione un archivo válido para subir el comprobante de diferencia.';
+            } else {
+                $file = $_FILES['voucher_diferencia'];
+                $finfo = new finfo(FILEINFO_MIME_TYPE);
+                $mimeType = $finfo->file($file['tmp_name']);
+                if ($file['size'] <= 0 || $file['size'] > UPLOAD_MAX_SIZE_BYTES) {
+                    $flashError = 'El archivo no debe superar los 5 MB.';
+                } elseif (!isset(ALLOWED_COMPROBANTE_MIMES[$mimeType])) {
+                    $flashError = 'Formato no permitido. Solo JPG, PNG o PDF.';
+                } else {
+                    try {
+                        $ext = ALLOWED_COMPROBANTE_MIMES[$mimeType];
+                        if (isGoogleDriveEnabled()) {
+                            $driveFolder = preg_replace(
+                                '/[\\\\\\/\\:\\*\\?\\"\\<\\>\\|]/',
+                                '',
+                                "{$postulacion['codigo_seguimiento']} - {$postulacion['postulante_apellidos']} {$postulacion['postulante_nombres']}"
+                            );
+                            $cleanOrig = preg_replace('/[^A-Za-z0-9._-]/', '_', $file['name']);
+                            $driveName = 'comprobante_diferencia_' . date('Ymd_His') . '_' . $cleanOrig;
+                            $driveRes = uploadFileToGoogleDrive($file['tmp_name'], $driveName, $mimeType, $driveFolder);
+                            $archivoPath = $driveRes['url'];
+                        } else {
+                            if (!is_dir(UPLOAD_COMPROBANTES_DIR) && !mkdir(UPLOAD_COMPROBANTES_DIR, 0755, true)) {
+                                throw new RuntimeException('No se pudo preparar la carpeta de comprobantes.');
+                            }
+                            $safeFilename = sprintf('comprobante_dif_%s_%s.%s', date('Ymd_His'), bin2hex(random_bytes(5)), $ext);
+                            $destPath = UPLOAD_COMPROBANTES_DIR . DIRECTORY_SEPARATOR . $safeFilename;
+                            if (!move_uploaded_file($file['tmp_name'], $destPath)) {
+                                throw new RuntimeException('No se pudo guardar el archivo.');
+                            }
+                            $archivoPath = 'uploads/comprobantes/' . $safeFilename;
+                        }
+                        $insDoc = $pdo->prepare(
+                            'INSERT INTO postulacion_documentos (postulacion_id, tipo_documento, archivo_path, nombre_original, mime_type, tamano_bytes)
+                             VALUES (:pid, :tipo, :path, :orig, :mime, :size)'
+                        );
+                        $insDoc->execute([
+                            ':pid'  => $id,
+                            ':tipo' => 'comprobante_diferencia',
+                            ':path' => $archivoPath,
+                            ':orig' => $file['name'],
+                            ':mime' => $mimeType,
+                            ':size' => (int) $file['size'],
+                        ]);
+                        $pdo->prepare("UPDATE pago_subsanaciones SET estado = 'completado', completado_at = NOW() WHERE postulacion_id = :pid AND estado = 'pendiente'")
+                            ->execute([':pid' => $id]);
+                        $flashSuccess = 'Comprobante de diferencia adjuntado correctamente al expediente.';
+                    } catch (Throwable $e) {
+                        $flashError = 'Error al subir el comprobante: ' . $e->getMessage();
+                    }
+                }
+            }
         }
     }
 }
@@ -138,6 +213,14 @@ $stmtComite = $pdo->prepare(
 );
 $stmtComite->execute([':pid' => $id]);
 $comiteVotos = $stmtComite->fetchAll();
+
+$stmtSub = $pdo->prepare('SELECT * FROM pago_subsanaciones WHERE postulacion_id = :pid ORDER BY id DESC');
+$stmtSub->execute([':pid' => $id]);
+$subsanaciones = $stmtSub->fetchAll();
+
+$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+$baseDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+$subsanarBaseUrl = $scheme . '://' . $_SERVER['HTTP_HOST'] . $baseDir . '/subsanar_pago.php?token=';
 
 $asesorasList = [];
 if (isSuperAdmin($user)) {
@@ -292,6 +375,37 @@ $estadoMeta = getEstadoMeta($postulacion['estado']);
                         <?= nl2br(htmlspecialchars($postulacion['observaciones'])) ?>
                     </div>
                 <?php endif; ?>
+
+                <?php
+                $encuesta = !empty($postulacion['encuesta_json']) ? json_decode((string) $postulacion['encuesta_json'], true) : null;
+                if (is_array($encuesta)):
+                ?>
+                    <div style="margin-top:16px; padding:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; font-size:0.84rem;">
+                        <strong style="display:block; margin-bottom:8px; color:#0f172a;">Encuesta Familiar, Psicológica y Terapéutica</strong>
+                        <div class="info-list">
+                            <div class="info-item"><span>Dirección actual</span><strong><?= htmlspecialchars((string) ($encuesta['postulante_direccion'] ?? '-')) ?></strong></div>
+                            <div class="info-item"><span>Edad declarada</span><strong><?= htmlspecialchars((string) ($encuesta['postulante_edad'] ?? '-')) ?></strong></div>
+                            <?php if (!empty($encuesta['lugar_hermanos'])): ?>
+                                <div class="info-item"><span>Lugar entre hermanos</span><strong><?= htmlspecialchars((string) $encuesta['lugar_hermanos']) ?></strong></div>
+                            <?php endif; ?>
+                            <div class="info-item"><span>Vivienda / Propiedad / Miembros</span><strong><?= htmlspecialchars(($encuesta['tipo_vivienda'] ?? '-') . ' · ' . ($encuesta['tipo_propiedad'] ?? '-') . ' · ' . ($encuesta['num_miembros_hogar'] ?? '-') . ' personas') ?></strong></div>
+                            <div class="info-item"><span>Salud familiar</span><strong><?= htmlspecialchars((string) ($encuesta['problemas_salud_familiar'] ?? '-')) ?></strong></div>
+                            <div class="info-item"><span>¿Evaluado por psicólogo?</span><strong><?= htmlspecialchars((string) ($encuesta['eval_psicologo_previa'] ?? '-')) ?></strong></div>
+                            <?php if (($encuesta['eval_psicologo_previa'] ?? '') === 'Si'): ?>
+                                <div class="info-item"><span>Obs. psicólogo</span><strong><?= htmlspecialchars((string) ($encuesta['eval_psicologo_obs'] ?? '-')) ?></strong></div>
+                                <div class="info-item"><span>¿DX clínico / Neuro?</span><strong><?= htmlspecialchars((string) ($encuesta['dx_clinico_neuro'] ?? '-')) ?></strong></div>
+                                <div class="info-item"><span>Obs. DX clínico/Neuro</span><strong><?= htmlspecialchars((string) ($encuesta['dx_clinico_obs'] ?? '-')) ?></strong></div>
+                            <?php endif; ?>
+                            <div class="info-item"><span>¿Lleva terapias?</span><strong><?= htmlspecialchars((string) ($encuesta['lleva_terapias'] ?? 'No')) ?></strong></div>
+                            <?php if (($encuesta['lleva_terapias'] ?? '') === 'Si'): ?>
+                                <div class="info-item"><span>Dónde / Centro</span><strong><?= htmlspecialchars(trim(($encuesta['terapia_donde'] ?? '-') . (!empty($encuesta['terapia_centro']) ? ' — ' . $encuesta['terapia_centro'] : ''))) ?></strong></div>
+                                <div class="info-item"><span>Tipos de terapia</span><strong><?= htmlspecialchars(!empty($encuesta['terapia_tipos']) ? implode(', ', (array) $encuesta['terapia_tipos']) : '-') ?><?= !empty($encuesta['terapia_otros']) ? ' (' . htmlspecialchars((string) $encuesta['terapia_otros']) . ')' : '' ?></strong></div>
+                            <?php endif; ?>
+                            <div class="info-item"><span>Actividades extracurriculares</span><strong><?= ($encuesta['lleva_extracurriculares'] ?? 'No') === 'Si' ? htmlspecialchars((string) ($encuesta['actividades_extracurriculares'] ?? 'Sí')) : 'No' ?></strong></div>
+                            <div class="info-item"><span>Motivo cambio de escuela</span><strong><?= htmlspecialchars((string) ($encuesta['motivo_cambio_escuela'] ?? '-')) ?></strong></div>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </section>
         </div>
 
@@ -308,6 +422,74 @@ $estadoMeta = getEstadoMeta($postulacion['estado']);
                     Ver comprobante
                 </a>
             </div>
+
+            <?php if (!isJefa($user) && canManagePostulacion($user, $postulacion)): ?>
+                <div style="margin:10px 0 14px;padding:14px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                        <strong style="font-size:0.9rem;color:#0f172a;">Subsanación de diferencia de pago (Derecho: S/ 100.00)</strong>
+                        <small style="color:#64748b;">Si pagó un monto parcial (ej. S/ 70), genere un enlace para que suba el voucher restante o adjúntelo aquí.</small>
+                    </div>
+
+                    <form method="POST" action="postulacion_detalle.php?id=<?= (int) $postulacion['id'] ?>" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end;margin-bottom:10px;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                        <input type="hidden" name="id" value="<?= (int) $postulacion['id'] ?>">
+                        <input type="hidden" name="action" value="generar_link_subsanacion">
+                        <div class="filter-group" style="margin:0;">
+                            <label style="font-size:0.78rem;">Monto pagado (S/)</label>
+                            <input type="number" step="0.01" min="0" max="99.99" name="monto_pagado" id="sub_pagado" class="form-control" value="70.00" required>
+                        </div>
+                        <div class="filter-group" style="margin:0;">
+                            <label style="font-size:0.78rem;">Diferencia faltante (S/)</label>
+                            <input type="number" step="0.01" min="0.01" max="100" name="monto_faltante" id="sub_faltante" class="form-control" value="30.00" required>
+                        </div>
+                        <div class="filter-group" style="margin:0;">
+                            <label style="font-size:0.78rem;">Observación (opcional)</label>
+                            <input type="text" name="observacion" class="form-control" placeholder="Ej. Falta cancelar S/ 30">
+                        </div>
+                        <button type="submit" class="btn-primary" style="padding:9px 14px;font-size:0.82rem;">Generar link de pago</button>
+                    </form>
+
+                    <?php foreach ($subsanaciones as $sub): $fullSubUrl = $subsanarBaseUrl . $sub['token']; ?>
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:6px;font-size:0.82rem;">
+                            <div>
+                                <span style="font-weight:700;color:<?= $sub['estado'] === 'completado' ? '#166534' : '#b45309' ?>;">
+                                    [<?= $sub['estado'] === 'completado' ? 'Completado' : 'Pendiente' ?>]
+                                </span>
+                                Pagado: S/ <?= number_format((float) $sub['monto_pagado'], 2) ?> · Falta: <strong>S/ <?= number_format((float) $sub['monto_faltante'], 2) ?></strong>
+                                <?php if ($sub['estado'] === 'pendiente'): ?>
+                                    <br><code style="font-size:0.75rem;color:#334155;word-break:break-all;"><?= htmlspecialchars($fullSubUrl) ?></code>
+                                <?php endif; ?>
+                            </div>
+                            <?php if ($sub['estado'] === 'pendiente'): ?>
+                                <button type="button" class="btn-secondary" style="padding:5px 10px;font-size:0.78rem;" onclick="navigator.clipboard.writeText('<?= htmlspecialchars($fullSubUrl, ENT_QUOTES) ?>'); this.textContent='¡Copiado!'; setTimeout(()=>this.textContent='Copiar enlace',1500);">
+                                    Copiar enlace
+                                </button>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+
+                    <form method="POST" action="postulacion_detalle.php?id=<?= (int) $postulacion['id'] ?>" enctype="multipart/form-data" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                        <input type="hidden" name="id" value="<?= (int) $postulacion['id'] ?>">
+                        <input type="hidden" name="action" value="subir_voucher_diferencia">
+                        <span style="font-size:0.8rem;font-weight:600;color:#334155;">¿Lo envió por WhatsApp?</span>
+                        <input type="file" name="voucher_diferencia" accept=".jpg,.jpeg,.png,.pdf" style="font-size:0.8rem;" required>
+                        <button type="submit" class="btn-secondary" style="padding:6px 12px;font-size:0.8rem;">Adjuntar voucher de diferencia</button>
+                    </form>
+                </div>
+                <script>
+                    (function(){
+                        const p = document.getElementById('sub_pagado');
+                        const f = document.getElementById('sub_faltante');
+                        if (p && f) {
+                            p.addEventListener('input', () => {
+                                const val = parseFloat(p.value || '0');
+                                if (!isNaN(val)) f.value = Math.max(0, 100 - val).toFixed(2);
+                            });
+                        }
+                    })();
+                </script>
+            <?php endif; ?>
 
             <?php if ($centriaEval): ?>
                 <div class="doc-row" style="background: #f0fdf4; border-color: #bbf7d0;">

@@ -29,7 +29,7 @@ $stmtDocs = $pdo->prepare(
     "SELECT id, tipo_documento, nombre_original, tamano_bytes
      FROM postulacion_documentos
      WHERE postulacion_id = :pid
-       AND tipo_documento IN ('doc_historial_crediticio', 'doc_boletas_pago', 'doc_rxh', 'doc_sustento_economico', 'doc_no_adeudo')
+       AND tipo_documento IN ('doc_historial_crediticio', 'doc_boletas_pago', 'doc_rxh', 'doc_sustento_economico', 'doc_no_adeudo', 'comprobante_diferencia')
      ORDER BY id ASC"
 );
 $stmtDocs->execute([':pid' => $id]);
@@ -44,6 +44,36 @@ $bloqueadoEdicion = $yaGenerado && !isSuperAdmin($user);
 
 $flashSuccess = '';
 $flashError   = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'generar_link_subsanacion') {
+    if (!verifyCsrf($_POST['csrf_token'] ?? null)) {
+        $flashError = 'Token de seguridad inválido. Recargue la página.';
+    } else {
+        $mPagado = max(0.0, (float) ($_POST['monto_pagado'] ?? 0));
+        $mFalta  = max(0.01, (float) ($_POST['monto_faltante'] ?? max(0, 100 - $mPagado)));
+        $obsSub  = trim((string) ($_POST['observacion'] ?? ''));
+        $tokenSub = bin2hex(random_bytes(24));
+        $pdo->prepare(
+            'INSERT INTO pago_subsanaciones (postulacion_id, token, monto_pagado, monto_faltante, observacion, creado_por)
+             VALUES (:pid, :tok, :mp, :mf, :obs, :uid)'
+        )->execute([
+            ':pid' => $id,
+            ':tok' => $tokenSub,
+            ':mp'  => $mPagado,
+            ':mf'  => $mFalta,
+            ':obs' => $obsSub !== '' ? $obsSub : null,
+            ':uid' => (int) $user['id'],
+        ]);
+        $flashSuccess = 'Enlace de subsanación generado correctamente. Copie el enlace para compartirlo.';
+    }
+}
+
+$stmtSub = $pdo->prepare('SELECT * FROM pago_subsanaciones WHERE postulacion_id = :pid ORDER BY id DESC');
+$stmtSub->execute([':pid' => $id]);
+$subsanaciones = $stmtSub->fetchAll();
+$scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+$baseDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+$subsanarBaseUrl = $scheme . '://' . $_SERVER['HTTP_HOST'] . $baseDir . '/subsanar_pago.php?token=';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'generate_pdf') {
     if ($bloqueadoEdicion) {
@@ -224,6 +254,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
                 <a href="ver_archivo.php?tipo=comprobante&id=<?= (int) $postulacion['id'] ?>" target="_blank" rel="noopener noreferrer" class="btn-primary" style="padding:7px 14px; font-size:0.82rem;">
                     Ver comprobante
                 </a>
+            </div>
+
+            <div style="margin:10px 0 14px;padding:12px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;">
+                <strong style="font-size:0.86rem;color:#0f172a;display:block;margin-bottom:8px;">Generar link de diferencia de pago (Derecho: S/ 100.00)</strong>
+                <form method="POST" action="cobranzas_ficha.php?id=<?= (int) $postulacion['id'] ?>" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;align-items:end;margin-bottom:8px;">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+                    <input type="hidden" name="id" value="<?= (int) $postulacion['id'] ?>">
+                    <input type="hidden" name="action" value="generar_link_subsanacion">
+                    <div class="filter-group" style="margin:0;">
+                        <label style="font-size:0.76rem;">Pagado (S/)</label>
+                        <input type="number" step="0.01" min="0" max="99.99" name="monto_pagado" class="form-control" value="70.00" required>
+                    </div>
+                    <div class="filter-group" style="margin:0;">
+                        <label style="font-size:0.76rem;">Falta (S/)</label>
+                        <input type="number" step="0.01" min="0.01" max="100" name="monto_faltante" class="form-control" value="30.00" required>
+                    </div>
+                    <div class="filter-group" style="margin:0;">
+                        <label style="font-size:0.76rem;">Observación</label>
+                        <input type="text" name="observacion" class="form-control" placeholder="Ej. Falta cancelar S/ 30">
+                    </div>
+                    <button type="submit" class="btn-secondary" style="padding:8px 12px;font-size:0.8rem;">Generar link</button>
+                </form>
+                <?php foreach ($subsanaciones as $sub): $fullSubUrl = $subsanarBaseUrl . $sub['token']; ?>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:6px 8px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;margin-top:6px;font-size:0.78rem;">
+                        <div>
+                            <strong style="color:<?= $sub['estado'] === 'completado' ? '#166534' : '#b45309' ?>;">[<?= $sub['estado'] === 'completado' ? 'Completado' : 'Pendiente' ?>]</strong>
+                            Pagado: S/ <?= number_format((float) $sub['monto_pagado'], 2) ?> · Falta: S/ <?= number_format((float) $sub['monto_faltante'], 2) ?>
+                            <?php if ($sub['estado'] === 'pendiente'): ?><br><code><?= htmlspecialchars($fullSubUrl) ?></code><?php endif; ?>
+                        </div>
+                        <?php if ($sub['estado'] === 'pendiente'): ?>
+                            <button type="button" class="btn-secondary" style="padding:4px 10px;font-size:0.76rem;" onclick="navigator.clipboard.writeText('<?= htmlspecialchars($fullSubUrl, ENT_QUOTES) ?>'); this.textContent='¡Copiado!'; setTimeout(()=>this.textContent='Copiar enlace',1500);">Copiar enlace</button>
+                        <?php endif; ?>
+                    </div>
+                <?php endforeach; ?>
             </div>
 
             <?php if (count($finDocs) === 0): ?>

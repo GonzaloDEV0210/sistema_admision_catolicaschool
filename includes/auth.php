@@ -310,6 +310,7 @@ function getDocTypeLabel(string $tipo): string
         'doc_boletas_pago'         => 'Últimas tres boletas de pago (Planilla)',
         'doc_rxh'                  => 'Recibos por honorarios (RXH)',
         'doc_sustento_economico'   => 'Sustento económico adicional',
+        'comprobante_diferencia'   => 'Comprobante de diferencia de pago',
         default                    => $tipo,
     };
 }

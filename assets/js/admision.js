@@ -342,11 +342,17 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('postulante_apellidos').value = 'Ramírez Mendoza';
         document.getElementById('postulante_tipo_doc').value = 'DNI';
         document.getElementById('postulante_num_doc').value = '78451236';
-        document.getElementById('postulante_fecha_nac').value = '2019-05-14';
+        if (typeof fechaNacPicker !== 'undefined' && fechaNacPicker) {
+            fechaNacPicker.setDate('2019-05-14', true);
+        } else {
+            document.getElementById('postulante_fecha_nac').value = '2019-05-14';
+            if (typeof calcPostulanteEdad === 'function') calcPostulanteEdad();
+        }
         document.getElementById('postulante_genero').value = 'M';
         nivelSelect.value = 'Primaria';
         updateGrados('Primaria', '2° Primaria');
         document.getElementById('anio_lectivo').value = '2027';
+        document.getElementById('postulante_direccion').value = 'Av. Benavides 1234, Dpto. 301';
         provieneSelect.value = 'Si';
         syncColegioDocs();
         document.getElementById('colegio_procedencia').value = 'I.E.P. San Agustín (Prueba)';
@@ -355,26 +361,44 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('padre_apellidos').value = 'Ramírez Torres';
         document.getElementById('padre_tipo_doc').value = 'DNI';
         document.getElementById('padre_num_doc').value = '40123456';
+        document.getElementById('padre_edad').value = '39';
+        document.getElementById('padre_estado_civil').value = 'Casado';
         document.getElementById('padre_celular').value = '987111222';
+        document.getElementById('padre_grado_instruccion').value = 'Superior completo';
+        document.getElementById('padre_ocupacion').value = 'Ingeniero';
         document.getElementById('padre_email').value = 'juan.ramirez@ejemplo.com';
 
         document.getElementById('madre_nombres').value = 'Carla Patricia';
         document.getElementById('madre_apellidos').value = 'Mendoza Quispe';
         document.getElementById('madre_tipo_doc').value = 'DNI';
         document.getElementById('madre_num_doc').value = '44128975';
+        document.getElementById('madre_edad').value = '36';
+        document.getElementById('madre_estado_civil').value = 'Casado';
         document.getElementById('madre_celular').value = '987654321';
+        document.getElementById('madre_grado_instruccion').value = 'Superior completo';
+        document.getElementById('madre_ocupacion').value = 'Contadora';
         document.getElementById('madre_email').value = 'carla.mendoza@ejemplo.com';
 
         document.getElementById('tiene_otro_apoderado').value = 'No';
         document.getElementById('apoderado_principal').value = 'Madre';
         if (typeof syncApoderadoToggle === 'function') syncApoderadoToggle();
         document.getElementById('ppff_distrito').value = 'Santiago de Surco';
+        document.getElementById('tipo_vivienda').value = 'Departamento';
+        document.getElementById('tipo_propiedad').value = 'Propia';
+        document.getElementById('num_miembros_hogar').value = '4';
+        document.getElementById('problemas_salud_familiar').value = 'Ninguno';
         situacionLaboralSelect.value = 'Planilla';
         syncSituacionLaboralDocs();
 
         document.getElementById('medio_contacto').value = 'Redes sociales (Facebook / Instagram)';
         document.getElementById('tiene_hermanos').value = 'No';
-        document.getElementById('observaciones').value = 'Interesada en conocer los horarios de visita guiada.';
+        document.getElementById('eval_psicologo_previa').value = 'No';
+        document.getElementById('lleva_terapias').value = 'No';
+        document.getElementById('lleva_extracurriculares').value = 'No';
+        document.getElementById('motivo_cambio_escuela').value = 'Búsqueda de mejor propuesta educativa y cercanía.';
+        document.getElementById('acepto_declaracion_jurada').checked = true;
+        if (typeof syncEncuestaCondicional === 'function') syncEncuestaCondicional();
+        document.getElementById('observaciones').value = 'Ninguna observación adicional.';
 
         form.querySelectorAll('.is-invalid').forEach((el) => el.classList.remove('is-invalid'));
         form.querySelectorAll('.field-error.visible').forEach((el) => el.classList.remove('visible'));
@@ -393,6 +417,168 @@ document.addEventListener('DOMContentLoaded', () => {
         const title = card ? card.querySelector('.doc-item-title') : null;
         if (!title) return 'Documento obligatorio';
         return title.textContent.replace('*', '').trim();
+    }
+
+    const fechaNacInput = document.getElementById('postulante_fecha_nac');
+    const edadInput = document.getElementById('postulante_edad');
+    function calcPostulanteEdad() {
+        if (!fechaNacInput || !edadInput || !fechaNacInput.value) return;
+        const nac = new Date(fechaNacInput.value + 'T00:00:00');
+        const hoy = new Date();
+        if (isNaN(nac.getTime()) || nac > hoy) return;
+        let years = hoy.getFullYear() - nac.getFullYear();
+        let months = hoy.getMonth() - nac.getMonth();
+        if (hoy.getDate() < nac.getDate()) months--;
+        if (months < 0) { years--; }
+        if (years < 0) years = 0;
+        edadInput.value = `${years} ${years === 1 ? 'año' : 'años'}`;
+    }
+    let fechaNacPicker = null;
+    if (fechaNacInput && typeof flatpickr === 'function') {
+        const attachYearDropdown = (instance) => {
+            const curMonthEl = instance.calendarContainer.querySelector('.flatpickr-current-month');
+            const numWrap = curMonthEl ? curMonthEl.querySelector('.numInputWrapper') : null;
+            if (!curMonthEl || curMonthEl.querySelector('.flatpickr-year-select')) return;
+            if (numWrap) numWrap.style.display = 'none';
+
+            const yearSel = document.createElement('select');
+            yearSel.className = 'flatpickr-year-select';
+            const maxY = new Date().getFullYear();
+            for (let y = maxY; y >= 1990; y--) {
+                const opt = document.createElement('option');
+                opt.value = String(y);
+                opt.textContent = String(y);
+                yearSel.appendChild(opt);
+            }
+            yearSel.value = String(instance.currentYear);
+            yearSel.addEventListener('change', () => {
+                instance.changeYear(parseInt(yearSel.value, 10));
+            });
+            curMonthEl.appendChild(yearSel);
+            instance._yearSelectEl = yearSel;
+        };
+
+        fechaNacPicker = flatpickr(fechaNacInput, {
+            locale: 'es',
+            dateFormat: 'Y-m-d',
+            altInput: true,
+            altFormat: 'd/m/Y',
+            altInputClass: 'form-control date-picker-input',
+            maxDate: 'today',
+            allowInput: true,
+            monthSelectorType: 'dropdown',
+            disableMobile: true,
+            onReady: (_, __, instance) => attachYearDropdown(instance),
+            onYearChange: (_, __, instance) => {
+                if (instance._yearSelectEl) instance._yearSelectEl.value = String(instance.currentYear);
+            },
+            onChange: () => {
+                calcPostulanteEdad();
+                clearFieldError(fechaNacInput);
+            },
+        });
+    } else if (fechaNacInput) {
+        fechaNacInput.addEventListener('change', calcPostulanteEdad);
+    }
+
+    // Filtros en tiempo real por tipo de documento, celular, dígitos y letras
+    const DOC_RULES = {
+        DNI: { len: 8, hint: '8 dígitos' },
+        CE: { len: 9, hint: '9 dígitos' },
+        PASAPORTE: { len: 9, hint: '9 dígitos' },
+    };
+
+    function syncDocInputRule(docInput) {
+        const typeId = docInput.dataset.docType;
+        const typeSel = typeId ? document.getElementById(typeId) : null;
+        const docType = typeSel ? typeSel.value : 'DNI';
+        const rule = DOC_RULES[docType] || DOC_RULES.DNI;
+        docInput.maxLength = rule.len;
+        docInput.placeholder = `${rule.hint}`;
+        docInput.value = docInput.value.replace(/\D+/g, '').slice(0, rule.len);
+    }
+
+    document.querySelectorAll('[data-doc-type]').forEach((docInput) => {
+        const typeSel = document.getElementById(docInput.dataset.docType);
+        if (typeSel) {
+            typeSel.addEventListener('change', () => syncDocInputRule(docInput));
+        }
+        docInput.addEventListener('input', () => syncDocInputRule(docInput));
+        syncDocInputRule(docInput);
+    });
+
+    document.querySelectorAll('[data-filter]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+            const f = inp.dataset.filter;
+            if (f === 'digits' || f === 'phone') {
+                inp.value = inp.value.replace(/\D+/g, '');
+                if (f === 'phone') inp.value = inp.value.slice(0, 9);
+            } else if (f === 'letters') {
+                inp.value = inp.value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s'-]/g, '');
+            }
+        });
+    });
+
+    const tieneHermanosSel = document.getElementById('tiene_hermanos');
+    const grupoLugarHermanos = document.getElementById('grupoLugarHermanos');
+    const evalPsicoSel = document.getElementById('eval_psicologo_previa');
+    const grupoEvalPsicoObs = document.getElementById('grupoEvalPsicologoObs');
+    const grupoDxClinico = document.getElementById('grupoDxClinico');
+    const dxClinicoSel = document.getElementById('dx_clinico_neuro');
+    const grupoDxObs = document.getElementById('grupoDxObs');
+    const llevaTerapiasSel = document.getElementById('lleva_terapias');
+    const grupoTerapiaDonde = document.getElementById('grupoTerapiaDonde');
+    const terapiaDondeSel = document.getElementById('terapia_donde');
+    const grupoTerapiaCentro = document.getElementById('grupoTerapiaCentro');
+    const grupoTerapiaTipos = document.getElementById('grupoTerapiaTipos');
+    const llevaExtraSel = document.getElementById('lleva_extracurriculares');
+    const grupoExtra = document.getElementById('grupoExtracurriculares');
+    const colegioInput = document.getElementById('colegio_procedencia');
+
+    function syncEncuestaCondicional() {
+        if (grupoLugarHermanos && tieneHermanosSel) {
+            grupoLugarHermanos.style.display = tieneHermanosSel.value === 'Si' ? '' : 'none';
+        }
+        if (colegioInput && provieneSelect) {
+            if (provieneSelect.value === 'No') {
+                colegioInput.removeAttribute('data-required');
+                colegioInput.classList.remove('is-invalid');
+            } else {
+                colegioInput.setAttribute('data-required', 'true');
+            }
+        }
+        const evalSi = evalPsicoSel && evalPsicoSel.value === 'Si';
+        if (grupoEvalPsicoObs) grupoEvalPsicoObs.style.display = evalSi ? '' : 'none';
+        if (grupoDxClinico) grupoDxClinico.style.display = evalSi ? '' : 'none';
+        if (grupoDxObs) {
+            grupoDxObs.style.display = evalSi ? '' : 'none';
+        }
+        const terSi = llevaTerapiasSel && llevaTerapiasSel.value === 'Si';
+        if (grupoTerapiaDonde) grupoTerapiaDonde.style.display = terSi ? '' : 'none';
+        if (grupoTerapiaTipos) grupoTerapiaTipos.style.display = terSi ? '' : 'none';
+        if (grupoTerapiaCentro) {
+            grupoTerapiaCentro.style.display = (terSi && terapiaDondeSel && terapiaDondeSel.value === 'Atención en centro') ? '' : 'none';
+        }
+        if (grupoExtra && llevaExtraSel) {
+            grupoExtra.style.display = llevaExtraSel.value === 'Si' ? '' : 'none';
+        }
+    }
+
+    [tieneHermanosSel, provieneSelect, evalPsicoSel, dxClinicoSel, llevaTerapiasSel, terapiaDondeSel, llevaExtraSel].forEach((el) => {
+        if (el) el.addEventListener('change', syncEncuestaCondicional);
+    });
+    syncEncuestaCondicional();
+
+    const djCheck = document.getElementById('acepto_declaracion_jurada');
+    const djCard = document.getElementById('declaracionJuradaCard');
+    if (djCheck && djCard) {
+        djCheck.addEventListener('change', () => {
+            if (djCheck.checked) {
+                djCard.classList.remove('is-invalid');
+                const err = djCard.querySelector('.field-error');
+                if (err) err.classList.remove('visible');
+            }
+        });
     }
 
     const tieneOtroApoderadoSel = document.getElementById('tiene_otro_apoderado');
@@ -462,6 +648,29 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
+        // Validar longitud exacta de documentos según tipo seleccionado
+        document.querySelectorAll('[data-doc-type]').forEach((docInput) => {
+            const val = docInput.value.trim();
+            if (!val) return;
+            const typeSel = document.getElementById(docInput.dataset.docType);
+            const docType = typeSel ? typeSel.value : 'DNI';
+            const rule = DOC_RULES[docType] || DOC_RULES.DNI;
+            if (!/^\d+$/.test(val) || val.length !== rule.len) {
+                showFieldError(docInput, `El ${docType} debe tener exactamente ${rule.len} dígitos numéricos.`);
+                missingItems.push(`${getFieldLabelText(docInput)} (${rule.len} dígitos numéricos)`);
+            }
+        });
+
+        // Validar celulares de 9 dígitos
+        document.querySelectorAll('[data-filter="phone"]').forEach((ph) => {
+            const val = ph.value.trim();
+            if (!val) return;
+            if (!/^\d{9}$/.test(val)) {
+                showFieldError(ph, 'El celular debe tener 9 dígitos numéricos.');
+                missingItems.push(`${getFieldLabelText(ph)} (9 dígitos)`);
+            }
+        });
+
         // Validar documentos del expediente según corresponda
         document.querySelectorAll('.doc-file-input').forEach((docInput) => {
             if (docInput.dataset.docRequired !== 'true') return;
@@ -473,6 +682,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 missingItems.push(`Documento faltante: ${getDocTitleText(docInput)}`);
             }
         });
+
+        if (djCheck && !djCheck.checked) {
+            if (djCard) {
+                djCard.classList.add('is-invalid');
+                const err = djCard.querySelector('.field-error');
+                if (err) err.classList.add('visible');
+            }
+            missingItems.push('Aceptar la Declaración Jurada de veracidad');
+        }
 
         if (!brochureCheck.checked) {
             brochureCard.classList.add('is-invalid');

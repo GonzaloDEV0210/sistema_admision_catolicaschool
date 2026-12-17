@@ -100,6 +100,41 @@ if ($tieneOtroApoderado === 'Si') {
 
 $medioContacto       = trim((string) ($_POST['medio_contacto'] ?? ''));
 $tieneHermanos       = ($_POST['tiene_hermanos'] ?? 'No') === 'Si' ? 'Si' : 'No';
+$lugarHermanos       = trim((string) ($_POST['lugar_hermanos'] ?? ''));
+$postulanteEdad      = trim((string) ($_POST['postulante_edad'] ?? ''));
+$postulanteDireccion = trim((string) ($_POST['postulante_direccion'] ?? ''));
+
+$padreEdad           = trim((string) ($_POST['padre_edad'] ?? ''));
+$padreEstadoCivil    = trim((string) ($_POST['padre_estado_civil'] ?? ''));
+$padreGradoInst      = trim((string) ($_POST['padre_grado_instruccion'] ?? ''));
+$padreOcupacion      = trim((string) ($_POST['padre_ocupacion'] ?? ''));
+
+$madreEdad           = trim((string) ($_POST['madre_edad'] ?? ''));
+$madreEstadoCivil    = trim((string) ($_POST['madre_estado_civil'] ?? ''));
+$madreGradoInst      = trim((string) ($_POST['madre_grado_instruccion'] ?? ''));
+$madreOcupacion      = trim((string) ($_POST['madre_ocupacion'] ?? ''));
+
+$tipoVivienda        = trim((string) ($_POST['tipo_vivienda'] ?? ''));
+$tipoPropiedad       = trim((string) ($_POST['tipo_propiedad'] ?? ''));
+$numMiembrosHogar    = trim((string) ($_POST['num_miembros_hogar'] ?? ''));
+$problemasSaludFam   = trim((string) ($_POST['problemas_salud_familiar'] ?? ''));
+
+$evalPsicoPrevia     = trim((string) ($_POST['eval_psicologo_previa'] ?? ''));
+$evalPsicoObs        = trim((string) ($_POST['eval_psicologo_obs'] ?? ''));
+$dxClinicoNeuro      = trim((string) ($_POST['dx_clinico_neuro'] ?? ''));
+$dxClinicoObs        = trim((string) ($_POST['dx_clinico_obs'] ?? ''));
+
+$llevaTerapias       = ($_POST['lleva_terapias'] ?? 'No') === 'Si' ? 'Si' : 'No';
+$terapiaDonde        = trim((string) ($_POST['terapia_donde'] ?? ''));
+$terapiaCentro       = trim((string) ($_POST['terapia_centro'] ?? ''));
+$terapiaTipos        = is_array($_POST['terapia_tipos'] ?? null) ? array_values(array_filter(array_map('trim', $_POST['terapia_tipos']))) : [];
+$terapiaOtros        = trim((string) ($_POST['terapia_otros'] ?? ''));
+
+$llevaExtracurr      = ($_POST['lleva_extracurriculares'] ?? 'No') === 'Si' ? 'Si' : 'No';
+$actividadesExtrac   = trim((string) ($_POST['actividades_extracurriculares'] ?? ''));
+$motivoCambioEscuela = trim((string) ($_POST['motivo_cambio_escuela'] ?? ''));
+$aceptoDeclaracion   = (string) ($_POST['acepto_declaracion_jurada'] ?? '');
+
 $situacionLaboral    = trim((string) ($_POST['situacion_laboral'] ?? 'Planilla'));
 if (!in_array($situacionLaboral, ['Planilla', 'RXH', 'Ambos', 'Otro'], true)) {
     $situacionLaboral = 'Planilla';
@@ -109,25 +144,45 @@ $codigoReferido      = preg_replace('/[^A-Za-z0-9_-]/', '', trim((string) ($_POS
 
 // 2. Validar campos obligatorios de texto/selección
 $required = [
-    'Nombres del postulante'   => $postulanteNombres,
-    'Apellidos del postulante' => $postulanteApellidos,
-    'Documento del postulante' => $postulanteNumDoc,
-    'Fecha de nacimiento'      => $postulanteFechaNac,
-    'Género'                   => $postulanteGenero,
-    'Nivel de postulación'     => $nivelPostulacion,
-    'Grado de postulación'     => $gradoPostulacion,
-    'Nombres del padre'        => $padreNombres,
-    'Apellidos del padre'      => $padreApellidos,
-    'Documento del padre'      => $padreNumDoc,
-    'Celular del padre'        => $padreCelular,
-    'Correo del padre'         => $padreEmail,
-    'Nombres de la madre'      => $madreNombres,
-    'Apellidos de la madre'    => $madreApellidos,
-    'Documento de la madre'    => $madreNumDoc,
-    'Celular de la madre'      => $madreCelular,
-    'Correo de la madre'       => $madreEmail,
-    'Apoderado Legal Principal'=> $apoderadoPrincipal,
+    'Nombres del postulante'          => $postulanteNombres,
+    'Apellidos del postulante'        => $postulanteApellidos,
+    'Documento del postulante'        => $postulanteNumDoc,
+    'Fecha de nacimiento'             => $postulanteFechaNac,
+    'Edad del postulante'             => $postulanteEdad,
+    'Género'                          => $postulanteGenero,
+    'Nivel de postulación'            => $nivelPostulacion,
+    'Grado de postulación'            => $gradoPostulacion,
+    'Dirección actual'                => $postulanteDireccion,
+    'Distrito'                        => $ppffDistrito,
+    'Nombres del padre'               => $padreNombres,
+    'Apellidos del padre'             => $padreApellidos,
+    'Edad del padre'                  => $padreEdad,
+    'Estado civil del padre'          => $padreEstadoCivil,
+    'Celular del padre'               => $padreCelular,
+    'Grado de instrucción del padre'  => $padreGradoInst,
+    'Ocupación del padre'             => $padreOcupacion,
+    'Correo del padre'                => $padreEmail,
+    'Nombres de la madre'             => $madreNombres,
+    'Apellidos de la madre'           => $madreApellidos,
+    'Documento de la madre'           => $madreNumDoc,
+    'Edad de la madre'                => $madreEdad,
+    'Estado civil de la madre'        => $madreEstadoCivil,
+    'Celular de la madre'             => $madreCelular,
+    'Grado de instrucción de la madre'=> $madreGradoInst,
+    'Ocupación de la madre'           => $madreOcupacion,
+    'Correo de la madre'              => $madreEmail,
+    'Apoderado Legal Principal'       => $apoderadoPrincipal,
+    'Tipo de vivienda'                => $tipoVivienda,
+    'Tipo de propiedad'               => $tipoPropiedad,
+    'Número de miembros del hogar'    => $numMiembrosHogar,
+    'Problemas de salud familiar'     => $problemasSaludFam,
+    '¿Ha sido evaluado por un psicólogo(a)?' => $evalPsicoPrevia,
+    'Principal motivo para el cambio de escuela' => $motivoCambioEscuela,
 ];
+
+if ($provieneOtroColegio === 'Si') {
+    $required['I.E. de Procedencia'] = $colegioProcedencia;
+}
 
 if ($tieneOtroApoderado === 'Si') {
     $required['Vínculo / Parentesco del apoderado'] = $otroParentesco;
@@ -154,7 +209,39 @@ if ($tieneOtroApoderado === 'Si' && !filter_var($otroEmail, FILTER_VALIDATE_EMAI
     jsonResponse(false, 422, 'El correo electrónico del apoderado legal no es válido.');
 }
 
-// 3. Validar primer campo obligatorio especial: Check del Brochure
+$docLenRules = ['DNI' => 8, 'CE' => 9, 'PASAPORTE' => 9];
+$docsToValidate = [
+    ['label' => 'Documento del postulante', 'tipo' => $postulanteTipoDoc, 'num' => $postulanteNumDoc, 'req' => true],
+    ['label' => 'Documento del padre',      'tipo' => $padreTipoDoc,      'num' => $padreNumDoc,      'req' => false],
+    ['label' => 'Documento de la madre',    'tipo' => $madreTipoDoc,      'num' => $madreNumDoc,      'req' => true],
+];
+if ($tieneOtroApoderado === 'Si') {
+    $docsToValidate[] = ['label' => 'Documento del apoderado legal', 'tipo' => $otroTipoDoc, 'num' => $otroNumDoc, 'req' => true];
+}
+foreach ($docsToValidate as $dv) {
+    if ($dv['num'] === '' && !$dv['req']) continue;
+    $reqLen = $docLenRules[$dv['tipo']] ?? 8;
+    if (!preg_match('/^\d{' . $reqLen . '}$/', $dv['num'])) {
+        jsonResponse(false, 422, "{$dv['label']} ({$dv['tipo']}) debe tener exactamente {$reqLen} dígitos numéricos.");
+    }
+}
+foreach (['Celular del padre' => $padreCelular, 'Celular de la madre' => $madreCelular] as $celLbl => $celVal) {
+    if (!preg_match('/^\d{9}$/', $celVal)) {
+        jsonResponse(false, 422, "{$celLbl} debe tener exactamente 9 dígitos numéricos.");
+    }
+}
+if ($tieneOtroApoderado === 'Si' && !preg_match('/^\d{9}$/', $otroCelular)) {
+    jsonResponse(false, 422, 'Celular del apoderado legal debe tener exactamente 9 dígitos numéricos.');
+}
+
+// 3. Validar primer campo obligatorio especial: Declaración Jurada y Check del Brochure
+if ($aceptoDeclaracion !== '1') {
+    jsonResponse(
+        false,
+        422,
+        'Debe aceptar la Declaración Jurada de veracidad y confidencialidad.'
+    );
+}
 $aceptoBrochure = (string) ($_POST['acepto_brochure'] ?? '');
 if ($aceptoBrochure !== '1') {
     jsonResponse(
@@ -383,7 +470,7 @@ try {
         tiene_otro_apoderado, apoderado_principal,
         otro_apoderado_parentesco, otro_apoderado_nombres, otro_apoderado_apellidos,
         otro_apoderado_tipo_doc, otro_apoderado_num_doc, otro_apoderado_celular, otro_apoderado_email,
-        medio_contacto, tiene_hermanos, situacion_laboral, observaciones,
+        medio_contacto, tiene_hermanos, situacion_laboral, observaciones, encuesta_json,
         acepto_brochure, brochure_aceptado_at,
         comprobante_path, comprobante_nombre_original, comprobante_mime,
         estado, ip_origen
@@ -399,11 +486,43 @@ try {
         :tiene_otro_apoderado, :apoderado_principal,
         :otro_apoderado_parentesco, :otro_apoderado_nombres, :otro_apoderado_apellidos,
         :otro_apoderado_tipo_doc, :otro_apoderado_num_doc, :otro_apoderado_celular, :otro_apoderado_email,
-        :medio_contacto, :tiene_hermanos, :situacion_laboral, :observaciones,
+        :medio_contacto, :tiene_hermanos, :situacion_laboral, :observaciones, :encuesta_json,
         1, NOW(),
         :comprobante_path, :comprobante_nombre_original, :comprobante_mime,
         'pendiente_revision', :ip_origen
     )";
+
+    $encuestaData = [
+        'postulante_edad'              => $postulanteEdad,
+        'postulante_direccion'         => $postulanteDireccion,
+        'lugar_hermanos'               => $tieneHermanos === 'Si' ? $lugarHermanos : '',
+        'padre_edad'                   => $padreEdad,
+        'padre_estado_civil'           => $padreEstadoCivil,
+        'padre_grado_instruccion'      => $padreGradoInst,
+        'padre_ocupacion'              => $padreOcupacion,
+        'madre_edad'                   => $madreEdad,
+        'madre_estado_civil'           => $madreEstadoCivil,
+        'madre_grado_instruccion'      => $madreGradoInst,
+        'madre_ocupacion'              => $madreOcupacion,
+        'tipo_vivienda'                => $tipoVivienda,
+        'tipo_propiedad'               => $tipoPropiedad,
+        'num_miembros_hogar'           => $numMiembrosHogar,
+        'problemas_salud_familiar'     => $problemasSaludFam,
+        'eval_psicologo_previa'        => $evalPsicoPrevia,
+        'eval_psicologo_obs'           => $evalPsicoPrevia === 'Si' ? $evalPsicoObs : '',
+        'dx_clinico_neuro'             => $evalPsicoPrevia === 'Si' ? $dxClinicoNeuro : '',
+        'dx_clinico_obs'               => $evalPsicoPrevia === 'Si' ? $dxClinicoObs : '',
+        'lleva_terapias'               => $llevaTerapias,
+        'terapia_donde'                => $llevaTerapias === 'Si' ? $terapiaDonde : '',
+        'terapia_centro'               => ($llevaTerapias === 'Si' && $terapiaDonde === 'Atención en centro') ? $terapiaCentro : '',
+        'terapia_tipos'                => $llevaTerapias === 'Si' ? $terapiaTipos : [],
+        'terapia_otros'                => $llevaTerapias === 'Si' ? $terapiaOtros : '',
+        'lleva_extracurriculares'      => $llevaExtracurr,
+        'actividades_extracurriculares'=> $llevaExtracurr === 'Si' ? $actividadesExtrac : '',
+        'motivo_cambio_escuela'        => $motivoCambioEscuela,
+        'acepto_declaracion_jurada'    => true,
+    ];
+    $encuestaJson = json_encode($encuestaData, JSON_UNESCAPED_UNICODE);
 
     $stmt = $pdo->prepare($sql);
     $stmt->execute([
@@ -432,7 +551,7 @@ try {
         ':padre_nombres'               => $padreNombres,
         ':padre_apellidos'             => $padreApellidos,
         ':padre_tipo_doc'              => in_array($padreTipoDoc, ['DNI', 'CE', 'PASAPORTE'], true) ? $padreTipoDoc : 'DNI',
-        ':padre_num_doc'               => $padreNumDoc,
+        ':padre_num_doc'               => $padreNumDoc !== '' ? $padreNumDoc : null,
         ':padre_celular'               => $padreCelular,
         ':padre_email'                 => $padreEmail,
         ':madre_nombres'               => $madreNombres,
@@ -454,6 +573,7 @@ try {
         ':tiene_hermanos'              => $tieneHermanos,
         ':situacion_laboral'           => $situacionLaboral,
         ':observaciones'               => $observaciones !== '' ? $observaciones : null,
+        ':encuesta_json'               => $encuestaJson,
         ':comprobante_path'            => $relativePath,
         ':comprobante_nombre_original' => $file['name'],
         ':comprobante_mime'            => $mimeType,

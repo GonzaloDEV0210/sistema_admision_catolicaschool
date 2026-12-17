@@ -239,6 +239,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'gener
 $fv = static function (string $key, string $default = '') use ($fichaSaved): string {
     return (string) ($fichaSaved[$key] ?? $default);
 };
+$encuestaPre = !empty($postulacion['encuesta_json']) ? (json_decode((string) $postulacion['encuesta_json'], true) ?: []) : [];
+$ep = static function (string $k, string $def = '') use ($encuestaPre): string {
+    return trim((string) ($encuestaPre[$k] ?? '')) !== '' ? (string) $encuestaPre[$k] : $def;
+};
 $fArr = static function (string $group, string $key, string $sub = 'val', string $default = '') use ($fichaSaved): string {
     return (string) ($fichaSaved[$group][$key][$sub] ?? $default);
 };
@@ -358,8 +362,9 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label>Fecha de nacimiento / Edad actual</label>
-                        <input type="text" class="form-control" value="<?= htmlspecialchars(($postulacion['postulante_fecha_nac'] ?? '-') . ' (' . $edadCalc['anios'] . ' años ' . $edadCalc['meses'] . ' meses)') ?>" readonly>
-                        <input type="hidden" name="ficha[s1_edad]" value="<?= htmlspecialchars($edadCalc['anios'] . ' años ' . $edadCalc['meses'] . ' meses') ?>">
+                        <?php $edadSoloAnios = $ep('postulante_edad', $edadCalc['anios'] !== '' ? ($edadCalc['anios'] . ' años') : '-'); ?>
+                        <input type="text" class="form-control" value="<?= htmlspecialchars(($postulacion['postulante_fecha_nac'] ?? '-') . ' (' . $edadSoloAnios . ')') ?>" readonly>
+                        <input type="hidden" name="ficha[s1_edad]" value="<?= htmlspecialchars($edadSoloAnios) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Género</label>
@@ -371,7 +376,7 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label for="s1_direccion">Dirección actual</label>
-                        <input type="text" id="s1_direccion" name="ficha[s1_direccion]" class="form-control" value="<?= htmlspecialchars($fv('s1_direccion')) ?>">
+                        <input type="text" id="s1_direccion" name="ficha[s1_direccion]" class="form-control" value="<?= htmlspecialchars($fv('s1_direccion', $ep('postulante_direccion'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label for="ppff_distrito">Distrito</label>
@@ -404,7 +409,7 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label for="s1_lugar_ocupa">Lugar que ocupa</label>
-                        <input type="text" id="s1_lugar_ocupa" name="ficha[s1_lugar_ocupa]" class="form-control" value="<?= htmlspecialchars($fv('s1_lugar_ocupa')) ?>" placeholder="Ej. 1.° de 2">
+                        <input type="text" id="s1_lugar_ocupa" name="ficha[s1_lugar_ocupa]" class="form-control" value="<?= htmlspecialchars($fv('s1_lugar_ocupa', $ep('lugar_hermanos'))) ?>" placeholder="Ej. 1.° de 2">
                     </div>
                 </div>
 
@@ -420,7 +425,7 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label>Edad (años)</label>
-                        <input type="text" name="ficha[p_edad]" class="form-control" value="<?= htmlspecialchars($fv('p_edad')) ?>">
+                        <input type="text" name="ficha[p_edad]" class="form-control" value="<?= htmlspecialchars($fv('p_edad', $ep('padre_edad'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Celular</label>
@@ -428,15 +433,15 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label>Grado de instrucción</label>
-                        <input type="text" name="ficha[p_instruccion]" class="form-control" value="<?= htmlspecialchars($fv('p_instruccion')) ?>">
+                        <input type="text" name="ficha[p_instruccion]" class="form-control" value="<?= htmlspecialchars($fv('p_instruccion', $ep('padre_grado_instruccion'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Ocupación</label>
-                        <input type="text" name="ficha[p_ocupacion]" class="form-control" value="<?= htmlspecialchars($fv('p_ocupacion')) ?>">
+                        <input type="text" name="ficha[p_ocupacion]" class="form-control" value="<?= htmlspecialchars($fv('p_ocupacion', $ep('padre_ocupacion'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Estado civil</label>
-                        <input type="text" name="ficha[p_estado_civil]" class="form-control" value="<?= htmlspecialchars($fv('p_estado_civil')) ?>">
+                        <input type="text" name="ficha[p_estado_civil]" class="form-control" value="<?= htmlspecialchars($fv('p_estado_civil', $ep('padre_estado_civil'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Correo electrónico</label>
@@ -456,7 +461,7 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label>Edad (años)</label>
-                        <input type="text" name="ficha[m_edad]" class="form-control" value="<?= htmlspecialchars($fv('m_edad')) ?>">
+                        <input type="text" name="ficha[m_edad]" class="form-control" value="<?= htmlspecialchars($fv('m_edad', $ep('madre_edad'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Celular</label>
@@ -464,15 +469,15 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label>Grado de instrucción</label>
-                        <input type="text" name="ficha[m_instruccion]" class="form-control" value="<?= htmlspecialchars($fv('m_instruccion')) ?>">
+                        <input type="text" name="ficha[m_instruccion]" class="form-control" value="<?= htmlspecialchars($fv('m_instruccion', $ep('madre_grado_instruccion'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Ocupación</label>
-                        <input type="text" name="ficha[m_ocupacion]" class="form-control" value="<?= htmlspecialchars($fv('m_ocupacion')) ?>">
+                        <input type="text" name="ficha[m_ocupacion]" class="form-control" value="<?= htmlspecialchars($fv('m_ocupacion', $ep('madre_ocupacion'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Estado civil</label>
-                        <input type="text" name="ficha[m_estado_civil]" class="form-control" value="<?= htmlspecialchars($fv('m_estado_civil')) ?>">
+                        <input type="text" name="ficha[m_estado_civil]" class="form-control" value="<?= htmlspecialchars($fv('m_estado_civil', $ep('madre_estado_civil'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Correo electrónico</label>
@@ -518,12 +523,12 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                     </div>
                     <div class="filter-group">
                         <label>N.° miembros en el hogar</label>
-                        <input type="text" name="ficha[s1_num_miembros]" class="form-control" value="<?= htmlspecialchars($fv('s1_num_miembros')) ?>">
+                        <input type="text" name="ficha[s1_num_miembros]" class="form-control" value="<?= htmlspecialchars($fv('s1_num_miembros', $ep('num_miembros_hogar'))) ?>">
                     </div>
                     <div class="filter-group">
                         <label>Tipo de vivienda</label>
                         <select name="ficha[s1_tipo_vivienda]" class="form-control">
-                            <?php $tviv = $fv('s1_tipo_vivienda', 'Propia'); ?>
+                            <?php $tviv = $fv('s1_tipo_vivienda', $ep('tipo_propiedad', 'Propia')); ?>
                             <option value="Propia" <?= $tviv === 'Propia' ? 'selected' : '' ?>>Propia</option>
                             <option value="Alquilada" <?= $tviv === 'Alquilada' ? 'selected' : '' ?>>Alquilada</option>
                             <option value="Familiar" <?= $tviv === 'Familiar' ? 'selected' : '' ?>>Familiar</option>
@@ -723,7 +728,7 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                 <div class="ficha-sub-title">Criterio 1: Trayectoria académica (Historial educativo, experiencias anteriores y aprendizaje)</div>
                 <div class="filter-group" style="margin-bottom:14px;">
                     <label>1.1 ¿Cómo ha sido la trayectoria académica del estudiante en sus colegios anteriores (áreas de fortaleza, áreas que requieren refuerzo y motivo del traslado)?</label>
-                    <textarea name="ficha[s3_1_1]" class="form-control" rows="2" placeholder="Incluir experiencia en virtualidad/presencialidad o cambios previos de I.E."><?= htmlspecialchars($fv('s3_1_1')) ?></textarea>
+                    <textarea name="ficha[s3_1_1]" class="form-control" rows="2" placeholder="Incluir experiencia en virtualidad/presencialidad o cambios previos de I.E."><?= htmlspecialchars($fv('s3_1_1', $ep('motivo_cambio_escuela') !== '' ? ('Motivo de traslado: ' . $ep('motivo_cambio_escuela')) : '')) ?></textarea>
                 </div>
 
                 <div class="ficha-sub-title">Criterio 2: Hábitos de estudio (Organización de actividades académicas y estrategias para estudiar)</div>
@@ -746,7 +751,7 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                 <div class="ficha-sub-title">Criterio 3: Intereses y motivaciones</div>
                 <div class="filter-group" style="margin-bottom:14px;">
                     <label>3.1 ¿Cuáles son los principales intereses, talentos o actividades extracurriculares del estudiante, y qué lo motiva a estudiar en Católica School?</label>
-                    <textarea name="ficha[s3_3_1]" class="form-control" rows="2" placeholder="Deportes, arte, lectura, ciencia, liderazgo, etc."><?= htmlspecialchars($fv('s3_3_1')) ?></textarea>
+                    <textarea name="ficha[s3_3_1]" class="form-control" rows="2" placeholder="Deportes, arte, lectura, ciencia, liderazgo, etc."><?= htmlspecialchars($fv('s3_3_1', $ep('actividades_extracurriculares') !== '' ? ('Actividades extracurriculares: ' . $ep('actividades_extracurriculares')) : '')) ?></textarea>
                 </div>
 
                 <div class="ficha-sub-title">Criterio 4: Adaptación al entorno escolar</div>
@@ -797,7 +802,15 @@ $madreNomFull = trim(($postulacion['madre_nombres'] ?? '') . ' ' . ($postulacion
                 </div>
                 <div class="filter-group">
                     <label>9.2 ¿El estudiante presenta alguna condición de salud, alergia o requiere algún apoyo educativo, emocional o terapéutico específico?</label>
-                    <textarea name="ficha[s3_9_2]" class="form-control" rows="2"><?= htmlspecialchars($fv('s3_9_2')) ?></textarea>
+                    <?php
+                    $preSaludParts = [];
+                    if ($ep('problemas_salud_familiar') !== '') $preSaludParts[] = 'Salud familiar: ' . $ep('problemas_salud_familiar');
+                    if ($ep('eval_psicologo_previa') === 'Si') $preSaludParts[] = 'Evaluación psicológica previa: ' . $ep('eval_psicologo_obs', 'Sí');
+                    if ($ep('dx_clinico_neuro') === 'Si') $preSaludParts[] = 'DX clínico/Neuro: ' . $ep('dx_clinico_obs', 'Sí');
+                    if ($ep('lleva_terapias') === 'Si') $preSaludParts[] = 'Terapias (' . $ep('terapia_donde') . '): ' . implode(', ', (array) ($encuestaPre['terapia_tipos'] ?? []));
+                    $preSalud = implode(' | ', $preSaludParts);
+                    ?>
+                    <textarea name="ficha[s3_9_2]" class="form-control" rows="2"><?= htmlspecialchars($fv('s3_9_2', $preSalud)) ?></textarea>
                 </div>
             </section>
             <?php endif; ?>
